@@ -166,7 +166,7 @@ function getBaseLineItems($apiClient, $refundService, $spaceId, $transactionId)
  *
  * Spreading an amount over the line items cannot always be expressed in whole cents per unit
  * (e.g. 10.00 over three units), so a refund that does not map onto the credit note items is
- * sent as an amount-only refund and wallee distributes it over the line items itself.
+ * sent as an amount-only refund and Wallee distributes it over the line items itself.
  *
  * @param float $refundAmount
  * @param \Wallee\Sdk\Model\LineItemReductionCreate[] $reductions

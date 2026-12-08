@@ -1,5 +1,8 @@
 # Release Notes for wallee
 
+## v2.2.4 (2026-12-08)
+- Deckkraft des Redirect-Overlays in der PWA auf 1 setzen
+
 ## v2.2.3 (2026-11-12)
 - Problem behoben, bei dem Zahlungsmethoden bei der ersten Installation nicht eingerichtet wurden
 
