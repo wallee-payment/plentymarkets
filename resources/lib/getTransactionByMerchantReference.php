@@ -1,45 +1,36 @@
 <?php
-use Wallee\Sdk\Service\TransactionService;
-use Wallee\Sdk\Model\EntityQuery;
-use Wallee\Sdk\Model\EntityQueryFilter;
-use Wallee\Sdk\Model\EntityQueryOrderBy;
-use Wallee\Sdk\Model\EntityQueryOrderByType;
-use Wallee\Sdk\Model\EntityQueryFilterType;
-use Wallee\Sdk\Model\CriteriaOperator;
+use Wallee\PluginCore\Transaction\TransactionSearchCriteria;
 
-require_once __DIR__ . '/WalleeSdkHelper.php';
+require_once __DIR__ . '/WalleePluginCoreBootstrap.php';
 
-$client = WalleeSdkHelper::getApiClient(SdkRestApi::getParam('gatewayBasePath'), SdkRestApi::getParam('apiUserId'), SdkRestApi::getParam('apiUserKey'));
+$transactionService = WalleePluginCoreBootstrap::createTransactionService(
+    SdkRestApi::getParam('gatewayBasePath'),
+    SdkRestApi::getParam('apiUserId'),
+    SdkRestApi::getParam('apiUserKey'),
+    SdkRestApi::getParam('spaceId')
+);
 
-$spaceId = SdkRestApi::getParam('spaceId');
+$spaceId = (int) SdkRestApi::getParam('spaceId');
 
-$service = new TransactionService($client);
+$criteria = new TransactionSearchCriteria(
+    1,
+    'createdOn',
+    'DESC',
+    ['merchantReference' => SdkRestApi::getParam('merchantReference')]
+);
 
-$merchantReferenceFilter = new EntityQueryFilter();
-$merchantReferenceFilter->setType(EntityQueryFilterType::LEAF);
-$merchantReferenceFilter->setOperator(CriteriaOperator::EQUALS);
-$merchantReferenceFilter->setFieldName('merchantReference');
-$merchantReferenceFilter->setValue(SdkRestApi::getParam('merchantReference'));
+$transaction = $transactionService->searchTransactions($spaceId, $criteria)->first();
 
-// To avoid overlapping usage of old IDs we check also that the already
-// created transaction is not very long back.
-$dateFilter = new EntityQueryFilter();
-$dateFilter->setType(EntityQueryFilterType::LEAF);
-$dateFilter->setOperator(CriteriaOperator::GREATER_THAN);
-$dateFilter->setFieldName('createdOn');
-$dateFilter->setValue(date('c', strtotime("-3 months")));
+if ($transaction === null) {
+    return null;
+}
 
-$filter = new EntityQueryFilter();
-$filter->setType(EntityQueryFilterType::_AND);
-$filter->setChildren([$dateFilter, $merchantReferenceFilter]);
+// Guard against matching an old transaction left over from a reused merchant reference,
+// exactly like the legacy SDK query's explicit "createdOn > -3 months" filter did (plugin-core's
+// simple equality-filter search has no equivalent range filter, so the cutoff is re-applied here).
+$threeMonthsAgo = new DateTimeImmutable('-3 months');
+if ($transaction->createdOn !== null && $transaction->createdOn < $threeMonthsAgo) {
+    return null;
+}
 
-$query = new EntityQuery();
-$query->setFilter($filter);
-$orderBy = new EntityQueryOrderBy();
-$orderBy->setFieldName('createdOn');
-$orderBy->setSorting(EntityQueryOrderByType::DESC);
-$query->setOrderBys($orderBy);
-$query->setNumberOfEntities(1);
-$transactions = $service->search($spaceId, $query);
-
-return WalleeSdkHelper::convertData(current($transactions));
+return WalleePluginCoreBootstrap::transactionToArray($transaction);

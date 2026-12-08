@@ -61,6 +61,20 @@ class WalleeServiceProvider extends ServiceProvider
         $this->getApplication()->register(WalleeRouteServiceProvider::class);
         $this->getApplication()->bind(WebhookRepositoryContract::class, WebhookRepository::class);
         $this->getApplication()->bind(RefundEventProcedure::class);
+
+        // plugin-core wiring: platform-specific ports, implemented by this plugin.
+        $this->getApplication()->bind(\Wallee\PluginCore\Settings\SettingsProviderInterface::class, \Wallee\Services\WalleeSettingsProvider::class);
+        $this->getApplication()->bind(\Wallee\PluginCore\Log\LoggerInterface::class, \Wallee\Services\WalleePluginCoreLogger::class);
+        $this->getApplication()->bind(\Wallee\PluginCore\Transaction\TransactionPersistenceInterface::class, \Wallee\Helper\WalleeTransactionPersistence::class);
+        $this->getApplication()->bind(\Wallee\PluginCore\Webhook\WebhookLifecycleHandler::class, \Wallee\Services\WalleeWebhookLifecycleHandler::class);
+
+        // plugin-core wiring: SDK-backed gateway ports, implemented by plugin-core itself.
+        $this->getApplication()->bind(\Wallee\PluginCore\Transaction\TransactionGatewayInterface::class, \Wallee\PluginCore\Sdk\WebServiceAPIV1\TransactionGateway::class);
+        $this->getApplication()->bind(\Wallee\PluginCore\Refund\RefundGatewayInterface::class, \Wallee\PluginCore\Sdk\WebServiceAPIV1\RefundGateway::class);
+        $this->getApplication()->bind(\Wallee\PluginCore\Document\DocumentGatewayInterface::class, \Wallee\PluginCore\Sdk\WebServiceAPIV1\DocumentGateway::class);
+        $this->getApplication()->bind(\Wallee\PluginCore\Webhook\WebhookManagementGatewayInterface::class, \Wallee\PluginCore\Sdk\WebServiceAPIV1\WebhookManagementGateway::class);
+        $this->getApplication()->bind(\Wallee\PluginCore\Webhook\WebhookSignatureGatewayInterface::class, \Wallee\PluginCore\Sdk\WebServiceAPIV1\WebhookSignatureGateway::class);
+        $this->getApplication()->bind(\Wallee\PluginCore\Webhook\StateFetcherInterface::class, \Wallee\PluginCore\Webhook\DefaultStateFetcher::class);
     }
 
     /**

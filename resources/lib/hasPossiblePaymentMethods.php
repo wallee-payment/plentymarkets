@@ -1,18 +1,19 @@
 <?php
-use Wallee\Sdk\Service\TransactionService;
+require_once __DIR__ . '/WalleePluginCoreBootstrap.php';
 
-require_once __DIR__ . '/WalleeSdkHelper.php';
+$transactionService = WalleePluginCoreBootstrap::createTransactionService(
+    SdkRestApi::getParam('gatewayBasePath'),
+    SdkRestApi::getParam('apiUserId'),
+    SdkRestApi::getParam('apiUserKey'),
+    SdkRestApi::getParam('spaceId')
+);
 
-$client = WalleeSdkHelper::getApiClient(SdkRestApi::getParam('gatewayBasePath'), SdkRestApi::getParam('apiUserId'), SdkRestApi::getParam('apiUserKey'));
+$spaceId = (int) SdkRestApi::getParam('spaceId');
+$transactionId = (int) SdkRestApi::getParam('transactionId');
 
-$spaceId = SdkRestApi::getParam('spaceId');
-$transactionId = SdkRestApi::getParam('transactionId');
+// The lib-script settings provider always reports IntegrationMode::PAYMENT_PAGE (this
+// plugin's only supported mode), matching the 'payment_page' string the legacy SDK call
+// hardcoded here.
+$possiblePaymentMethods = $transactionService->getAvailablePaymentMethods($spaceId, $transactionId);
 
-$service = new TransactionService($client);
-
-$possiblePaymentMethods = $service->fetchPaymentMethods($spaceId, $transactionId, 'payment_page');
-if ($possiblePaymentMethods != null && ! empty($possiblePaymentMethods)) {
-    return true;
-} else {
-    return false;
-}
+return count($possiblePaymentMethods) > 0;
