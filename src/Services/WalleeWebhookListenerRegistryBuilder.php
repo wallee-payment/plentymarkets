@@ -2,14 +2,14 @@
 namespace Wallee\Services;
 
 use Wallee\Helper\PaymentHelper;
-use WhitelabelMachineName\PluginCore\Refund\RefundService;
-use WhitelabelMachineName\PluginCore\Refund\State as RefundState;
-use WhitelabelMachineName\PluginCore\Transaction\Invoice\InvoiceService;
-use WhitelabelMachineName\PluginCore\Transaction\Invoice\State as InvoiceState;
-use WhitelabelMachineName\PluginCore\Transaction\State as TransactionState;
-use WhitelabelMachineName\PluginCore\Transaction\TransactionService;
-use WhitelabelMachineName\PluginCore\Webhook\Enum\WebhookListener as WebhookListenerEnum;
-use WhitelabelMachineName\PluginCore\Webhook\Listener\WebhookListenerRegistry;
+use Wallee\PluginCore\Refund\RefundService;
+use Wallee\PluginCore\Refund\State as RefundState;
+use Wallee\PluginCore\Transaction\Invoice\InvoiceService;
+use Wallee\PluginCore\Transaction\Invoice\State as InvoiceState;
+use Wallee\PluginCore\Transaction\State as TransactionState;
+use Wallee\PluginCore\Transaction\TransactionService;
+use Wallee\PluginCore\Webhook\Enum\WebhookListener as WebhookListenerEnum;
+use Wallee\PluginCore\Webhook\Listener\WebhookListenerRegistry;
 
 /**
  * Builds the webhook-processing registry for WebhookProcessor — the DI-bound counterpart to

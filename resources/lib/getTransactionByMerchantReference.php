@@ -1,5 +1,5 @@
 <?php
-use WhitelabelMachineName\PluginCore\Transaction\TransactionSearchCriteria;
+use Wallee\PluginCore\Transaction\TransactionSearchCriteria;
 
 require_once __DIR__ . '/WalleePluginCoreBootstrap.php';
 

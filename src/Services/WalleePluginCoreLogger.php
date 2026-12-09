@@ -2,7 +2,7 @@
 namespace Wallee\Services;
 
 use Plenty\Plugin\Log\Loggable;
-use WhitelabelMachineName\PluginCore\Log\LoggerInterface;
+use Wallee\PluginCore\Log\LoggerInterface;
 
 /**
  * Adapts Plenty's Loggable trait (log(code, additionalInfo)) to the PSR-3-shaped

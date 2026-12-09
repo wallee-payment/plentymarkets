@@ -1,35 +1,35 @@
 <?php
-use WhitelabelMachineName\PluginCore\Document\DocumentService;
-use WhitelabelMachineName\PluginCore\Document\RenderedDocument;
-use WhitelabelMachineName\PluginCore\LineItem\LineItemConsistencyService;
-use WhitelabelMachineName\PluginCore\Log\LoggerInterface;
-use WhitelabelMachineName\PluginCore\PaymentMethod\PaymentMethodRepositoryInterface;
-use WhitelabelMachineName\PluginCore\PaymentMethod\PaymentMethodService;
-use WhitelabelMachineName\PluginCore\Refund\Refund;
-use WhitelabelMachineName\PluginCore\Refund\RefundService;
-use WhitelabelMachineName\PluginCore\Sdk\SdkProvider;
-use WhitelabelMachineName\PluginCore\Sdk\WebServiceAPIV1\DocumentGateway;
-use WhitelabelMachineName\PluginCore\Sdk\WebServiceAPIV1\PaymentMethodGateway;
-use WhitelabelMachineName\PluginCore\Sdk\WebServiceAPIV1\RefundGateway;
-use WhitelabelMachineName\PluginCore\Sdk\WebServiceAPIV1\InvoiceGateway;
-use WhitelabelMachineName\PluginCore\Sdk\WebServiceAPIV1\TransactionGateway;
-use WhitelabelMachineName\PluginCore\Sdk\WebServiceAPIV1\WebhookManagementGateway;
-use WhitelabelMachineName\PluginCore\Settings\DefaultSettingsProvider;
-use WhitelabelMachineName\PluginCore\Settings\Settings;
-use WhitelabelMachineName\PluginCore\Transaction\Invoice\Invoice;
-use WhitelabelMachineName\PluginCore\Transaction\Invoice\InvoiceService;
-use WhitelabelMachineName\PluginCore\Transaction\Invoice\State as InvoiceState;
-use WhitelabelMachineName\PluginCore\Transaction\State as TransactionState;
-use WhitelabelMachineName\PluginCore\Transaction\Transaction;
-use WhitelabelMachineName\PluginCore\Transaction\TransactionPersistenceInterface;
-use WhitelabelMachineName\PluginCore\Transaction\TransactionService;
-use WhitelabelMachineName\PluginCore\Refund\State as RefundState;
-use WhitelabelMachineName\PluginCore\Webhook\Command\WebhookCommandInterface;
-use WhitelabelMachineName\PluginCore\Webhook\Enum\WebhookListener as WebhookListenerEnum;
-use WhitelabelMachineName\PluginCore\Webhook\Listener\WebhookListenerInterface;
-use WhitelabelMachineName\PluginCore\Webhook\Listener\WebhookListenerRegistry;
-use WhitelabelMachineName\PluginCore\Webhook\WebhookContext;
-use WhitelabelMachineName\PluginCore\Webhook\WebhookService;
+use Wallee\PluginCore\Document\DocumentService;
+use Wallee\PluginCore\Document\RenderedDocument;
+use Wallee\PluginCore\LineItem\LineItemConsistencyService;
+use Wallee\PluginCore\Log\LoggerInterface;
+use Wallee\PluginCore\PaymentMethod\PaymentMethodRepositoryInterface;
+use Wallee\PluginCore\PaymentMethod\PaymentMethodService;
+use Wallee\PluginCore\Refund\Refund;
+use Wallee\PluginCore\Refund\RefundService;
+use Wallee\PluginCore\Sdk\SdkProvider;
+use Wallee\PluginCore\Sdk\WebServiceAPIV1\DocumentGateway;
+use Wallee\PluginCore\Sdk\WebServiceAPIV1\PaymentMethodGateway;
+use Wallee\PluginCore\Sdk\WebServiceAPIV1\RefundGateway;
+use Wallee\PluginCore\Sdk\WebServiceAPIV1\InvoiceGateway;
+use Wallee\PluginCore\Sdk\WebServiceAPIV1\TransactionGateway;
+use Wallee\PluginCore\Sdk\WebServiceAPIV1\WebhookManagementGateway;
+use Wallee\PluginCore\Settings\DefaultSettingsProvider;
+use Wallee\PluginCore\Settings\Settings;
+use Wallee\PluginCore\Transaction\Invoice\Invoice;
+use Wallee\PluginCore\Transaction\Invoice\InvoiceService;
+use Wallee\PluginCore\Transaction\Invoice\State as InvoiceState;
+use Wallee\PluginCore\Transaction\State as TransactionState;
+use Wallee\PluginCore\Transaction\Transaction;
+use Wallee\PluginCore\Transaction\TransactionPersistenceInterface;
+use Wallee\PluginCore\Transaction\TransactionService;
+use Wallee\PluginCore\Refund\State as RefundState;
+use Wallee\PluginCore\Webhook\Command\WebhookCommandInterface;
+use Wallee\PluginCore\Webhook\Enum\WebhookListener as WebhookListenerEnum;
+use Wallee\PluginCore\Webhook\Listener\WebhookListenerInterface;
+use Wallee\PluginCore\Webhook\Listener\WebhookListenerRegistry;
+use Wallee\PluginCore\Webhook\WebhookContext;
+use Wallee\PluginCore\Webhook\WebhookService;
 
 /**
  * Minimal settings provider fed straight from the raw credential parameters Plenty's
@@ -165,7 +165,7 @@ class WalleeLibScriptTransactionPersistence implements TransactionPersistenceInt
 class WalleeLibScriptPaymentMethodRepository implements PaymentMethodRepositoryInterface
 {
 
-    public function create(\WhitelabelMachineName\PluginCore\PaymentMethod\PaymentMethod $method, int $spaceId): void
+    public function create(\Wallee\PluginCore\PaymentMethod\PaymentMethod $method, int $spaceId): void
     {
     }
 
@@ -178,7 +178,7 @@ class WalleeLibScriptPaymentMethodRepository implements PaymentMethodRepositoryI
         return [];
     }
 
-    public function update(\WhitelabelMachineName\PluginCore\PaymentMethod\PaymentMethod $method, int $spaceId): void
+    public function update(\Wallee\PluginCore\PaymentMethod\PaymentMethod $method, int $spaceId): void
     {
     }
 }
