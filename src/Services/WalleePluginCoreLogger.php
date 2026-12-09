@@ -59,6 +59,15 @@ class WalleePluginCoreLogger implements LoggerInterface
     }
 
     /**
+     * Routes every level through Plenty's error() method, deliberately.
+     *
+     * Plenty's log viewer only guarantees a log entry renders when it's logged at
+     * error level — info/debug/etc. silently fail to display if no translation is
+     * registered for the message code, confirmed by direct observation on a real
+     * deployment. plugin-core logs several operationally important branches (e.g.
+     * WebhookProcessor's "ignoring webhook" / "already processed" paths) only at
+     * debug/info, which would otherwise be invisible here. The original level is kept
+     * in $info['level'] so it's not lost, just no longer gatekeeping visibility.
      *
      * @param mixed $level
      * @param string $message
@@ -69,25 +78,8 @@ class WalleePluginCoreLogger implements LoggerInterface
         $code = 'wallee::PluginCore.' . (string) $level;
         $info = $context;
         $info['message'] = (string) $message;
+        $info['level'] = (string) $level;
 
-        $logger = $this->getLogger('Wallee\\PluginCore');
-
-        switch ((string) $level) {
-            case 'emergency':
-            case 'alert':
-            case 'critical':
-            case 'error':
-                $logger->error($code, $info);
-                break;
-            case 'warning':
-                $logger->warning($code, $info);
-                break;
-            case 'notice':
-            case 'info':
-                $logger->info($code, $info);
-                break;
-            default:
-                $logger->debug($code, $info);
-        }
+        $this->getLogger('Wallee\\PluginCore')->error($code, $info);
     }
 }

@@ -129,12 +129,21 @@ class WebhookCronHandler extends CronHandler
 
         $twoDaysAgo = time() - (2 * 24 * 60 * 60);
 
-        foreach ($this->webhookRepository->getWebhookList() as $webhook) {
+        $queuedWebhooks = $this->webhookRepository->getWebhookList();
+        // error(), not info() — Plenty's log viewer only guarantees a message renders at
+        // error level; info/debug silently fail to display without a registered
+        // translation, confirmed by direct observation on a real deployment. Every
+        // log call below uses error() for the same reason, not because these are errors.
+        $this->getLogger(__METHOD__)->error('Wallee::WebhookQueueSize', [
+            'count' => count($queuedWebhooks),
+        ]);
+
+        foreach ($queuedWebhooks as $webhook) {
             try {
                 // If a webhook has been in the queue for more than 2 days, it is considered stale
                 // (e.g. from an old or inactive developer space) and is removed to prevent queue bloat.
                 if ($webhook->createdAt < $twoDaysAgo) {
-                    $this->getLogger(__METHOD__)->info(
+                    $this->getLogger(__METHOD__)->error(
                         'Wallee::DeletingStaleWebhook',
                         [
                             'webhookId' => $webhook->id,
@@ -149,10 +158,14 @@ class WebhookCronHandler extends CronHandler
                 if ($technicalName === null) {
                     // Not one of the three entities this plugin registers listeners for —
                     // leave the row queued, same as the old if/elseif's silent fall-through.
+                    $this->getLogger(__METHOD__)->error('Wallee::UnrecognizedWebhookTechnicalName', [
+                        'webhookId' => $webhook->id,
+                        'listenerEntityTechnicalName' => $webhook->listenerEntityTechnicalName,
+                    ]);
                     continue;
                 }
 
-                $this->getLogger(__METHOD__)->info(
+                $this->getLogger(__METHOD__)->error(
                     'Wallee::processWebhook',
                     [
                         'id' => $webhook->id,
@@ -163,6 +176,11 @@ class WebhookCronHandler extends CronHandler
                 );
 
                 $webhookProcessor->process($this->buildRequest($technicalName, $webhook->entityId, $webhook->spaceId));
+
+                $this->getLogger(__METHOD__)->error('Wallee::WebhookProcessedSuccessfully', [
+                    'webhookId' => $webhook->id,
+                    'entityId' => $webhook->entityId,
+                ]);
 
                 // process() returns normally for every outcome that doesn't need a retry
                 // (processed, a stale/impossible transition ignored, an already-up-to-date

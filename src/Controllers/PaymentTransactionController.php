@@ -89,7 +89,7 @@ class PaymentTransactionController extends Controller
     {
         $order = $this->orderAccessHelper->findOwnOrder($orderId, $accessKey);
         if (! ($order instanceof Order)) {
-            $this->getLogger(__METHOD__)->warning('Wallee::DocumentAccessDenied', [
+            $this->getLogger(__METHOD__)->error('Wallee::DocumentAccessDenied', [
                 'orderId' => $orderId,
                 'document' => 'getRefundDocument'
             ]);
@@ -124,7 +124,7 @@ class PaymentTransactionController extends Controller
             // Never leak whether a refund/order/transaction exists via an error response —
             // any failure here (not found, gateway error, ...) is indistinguishable from
             // the outside.
-            $this->getLogger(__METHOD__)->warning('Wallee::RefundDocumentDownloadFailed', [
+            $this->getLogger(__METHOD__)->error('Wallee::RefundDocumentDownloadFailed', [
                 'orderId' => $orderId,
                 'message' => $e->getMessage(),
             ]);
@@ -147,7 +147,7 @@ class PaymentTransactionController extends Controller
     {
         $order = $this->orderAccessHelper->findOwnOrder($orderId, $accessKey);
         if (! ($order instanceof Order)) {
-            $this->getLogger(__METHOD__)->warning('Wallee::DocumentAccessDenied', [
+            $this->getLogger(__METHOD__)->error('Wallee::DocumentAccessDenied', [
                 'orderId' => $orderId,
                 'document' => $sdkMethod
             ]);
@@ -182,7 +182,7 @@ class PaymentTransactionController extends Controller
             // getTransaction.php / the document scripts now throw instead of returning an
             // error-shaped array; never leak whether an order/transaction/document exists
             // via an error response — treat any failure the same as "not found".
-            $this->getLogger(__METHOD__)->warning('Wallee::DocumentDownloadFailed', [
+            $this->getLogger(__METHOD__)->error('Wallee::DocumentDownloadFailed', [
                 'orderId' => $orderId,
                 'document' => $sdkMethod,
                 'message' => $e->getMessage(),
