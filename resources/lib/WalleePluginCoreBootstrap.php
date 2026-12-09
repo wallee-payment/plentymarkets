@@ -1,18 +1,35 @@
 <?php
-use Wallee\PluginCore\Document\DocumentService;
-use Wallee\PluginCore\Document\RenderedDocument;
-use Wallee\PluginCore\LineItem\LineItemConsistencyService;
-use Wallee\PluginCore\Log\LoggerInterface;
-use Wallee\PluginCore\Refund\Refund;
-use Wallee\PluginCore\Refund\RefundService;
-use Wallee\PluginCore\Sdk\SdkProvider;
-use Wallee\PluginCore\Sdk\WebServiceAPIV1\DocumentGateway;
-use Wallee\PluginCore\Sdk\WebServiceAPIV1\RefundGateway;
-use Wallee\PluginCore\Sdk\WebServiceAPIV1\TransactionGateway;
-use Wallee\PluginCore\Settings\DefaultSettingsProvider;
-use Wallee\PluginCore\Settings\Settings;
-use Wallee\PluginCore\Transaction\Transaction;
-use Wallee\PluginCore\Transaction\TransactionService;
+use WhitelabelMachineName\PluginCore\Document\DocumentService;
+use WhitelabelMachineName\PluginCore\Document\RenderedDocument;
+use WhitelabelMachineName\PluginCore\LineItem\LineItemConsistencyService;
+use WhitelabelMachineName\PluginCore\Log\LoggerInterface;
+use WhitelabelMachineName\PluginCore\PaymentMethod\PaymentMethodRepositoryInterface;
+use WhitelabelMachineName\PluginCore\PaymentMethod\PaymentMethodService;
+use WhitelabelMachineName\PluginCore\Refund\Refund;
+use WhitelabelMachineName\PluginCore\Refund\RefundService;
+use WhitelabelMachineName\PluginCore\Sdk\SdkProvider;
+use WhitelabelMachineName\PluginCore\Sdk\WebServiceAPIV1\DocumentGateway;
+use WhitelabelMachineName\PluginCore\Sdk\WebServiceAPIV1\PaymentMethodGateway;
+use WhitelabelMachineName\PluginCore\Sdk\WebServiceAPIV1\RefundGateway;
+use WhitelabelMachineName\PluginCore\Sdk\WebServiceAPIV1\InvoiceGateway;
+use WhitelabelMachineName\PluginCore\Sdk\WebServiceAPIV1\TransactionGateway;
+use WhitelabelMachineName\PluginCore\Sdk\WebServiceAPIV1\WebhookManagementGateway;
+use WhitelabelMachineName\PluginCore\Settings\DefaultSettingsProvider;
+use WhitelabelMachineName\PluginCore\Settings\Settings;
+use WhitelabelMachineName\PluginCore\Transaction\Invoice\Invoice;
+use WhitelabelMachineName\PluginCore\Transaction\Invoice\InvoiceService;
+use WhitelabelMachineName\PluginCore\Transaction\Invoice\State as InvoiceState;
+use WhitelabelMachineName\PluginCore\Transaction\State as TransactionState;
+use WhitelabelMachineName\PluginCore\Transaction\Transaction;
+use WhitelabelMachineName\PluginCore\Transaction\TransactionPersistenceInterface;
+use WhitelabelMachineName\PluginCore\Transaction\TransactionService;
+use WhitelabelMachineName\PluginCore\Refund\State as RefundState;
+use WhitelabelMachineName\PluginCore\Webhook\Command\WebhookCommandInterface;
+use WhitelabelMachineName\PluginCore\Webhook\Enum\WebhookListener as WebhookListenerEnum;
+use WhitelabelMachineName\PluginCore\Webhook\Listener\WebhookListenerInterface;
+use WhitelabelMachineName\PluginCore\Webhook\Listener\WebhookListenerRegistry;
+use WhitelabelMachineName\PluginCore\Webhook\WebhookContext;
+use WhitelabelMachineName\PluginCore\Webhook\WebhookService;
 
 /**
  * Minimal settings provider fed straight from the raw credential parameters Plenty's
@@ -124,6 +141,64 @@ class WalleeLibScriptLogger implements LoggerInterface
 }
 
 /**
+ * No-op transaction persistence for the resources/lib/*.php sandbox. The real session
+ * write (storing the new transaction ID so a later request can find it) happens in
+ * PaymentService.php, after it reads the transaction ID back out of this script's
+ * returned array — the sandbox itself has no access to Plenty's session API. upsert()
+ * requires a TransactionPersistenceInterface regardless, so this satisfies that contract
+ * without duplicating the persistence PaymentService.php already does.
+ */
+class WalleeLibScriptTransactionPersistence implements TransactionPersistenceInterface
+{
+
+    public function persist(int $transactionId): void
+    {
+    }
+}
+
+/**
+ * No-op payment method repository for the resources/lib/*.php sandbox. Only
+ * PaymentMethodService::getPaymentMethods() is used here (to resolve
+ * allowedPaymentMethodConfigurations), never synchronize() — so these methods are never
+ * actually called, but the service's constructor requires an implementation regardless.
+ */
+class WalleeLibScriptPaymentMethodRepository implements PaymentMethodRepositoryInterface
+{
+
+    public function create(\WhitelabelMachineName\PluginCore\PaymentMethod\PaymentMethod $method, int $spaceId): void
+    {
+    }
+
+    public function deactivateByExternalId(int $externalId, int $spaceId): void
+    {
+    }
+
+    public function getExistingExternalIds(int $spaceId): array
+    {
+        return [];
+    }
+
+    public function update(\WhitelabelMachineName\PluginCore\PaymentMethod\PaymentMethod $method, int $spaceId): void
+    {
+    }
+}
+
+/**
+ * Placeholder for the Phase 5 webhook-processing listeners. synchronizeWebhooks() (Phase 4,
+ * webhook management) only reads the registry's entity/state keys to decide which Portal-side
+ * listeners to install — it never calls getCommand() — so this satisfies the registry's
+ * structural requirement until Phase 5 registers real Command-producing listeners here instead.
+ */
+class WalleePendingWebhookListener implements WebhookListenerInterface
+{
+
+    public function getCommand(WebhookContext $context): WebhookCommandInterface
+    {
+        throw new \LogicException('Webhook processing (Phase 5) is not implemented yet.');
+    }
+}
+
+/**
  * Builds a fully-wired plugin-core object graph from the raw credential parameters passed
  * into a resources/lib/*.php script. These scripts run in Plenty's sandboxed "library call"
  * execution context, which has no access to the plugin's normal DI container (pluginApp()) —
@@ -169,6 +244,83 @@ class WalleePluginCoreBootstrap
         $sdkProvider = new SdkProvider($settings);
         $gateway = new DocumentGateway($sdkProvider, self::createLogger());
         return new DocumentService($gateway);
+    }
+
+    public static function createInvoiceService($gatewayBasePath, $userId, $apiKey, $spaceId): InvoiceService
+    {
+        $settings = self::createSettings($gatewayBasePath, $userId, $apiKey, $spaceId);
+        $logger = self::createLogger();
+        $sdkProvider = new SdkProvider($settings);
+        $gateway = new InvoiceGateway($sdkProvider, $logger);
+        return new InvoiceService($gateway, $logger);
+    }
+
+    public static function createPaymentMethodService($gatewayBasePath, $userId, $apiKey, $spaceId): PaymentMethodService
+    {
+        $settings = self::createSettings($gatewayBasePath, $userId, $apiKey, $spaceId);
+        $logger = self::createLogger();
+        $sdkProvider = new SdkProvider($settings);
+        $gateway = new PaymentMethodGateway($sdkProvider, $logger);
+        return new PaymentMethodService($gateway, new WalleeLibScriptPaymentMethodRepository(), $logger);
+    }
+
+    public static function createTransactionPersistence(): TransactionPersistenceInterface
+    {
+        return new WalleeLibScriptTransactionPersistence();
+    }
+
+    public static function createWebhookService($gatewayBasePath, $userId, $apiKey, $spaceId): WebhookService
+    {
+        $settings = self::createSettings($gatewayBasePath, $userId, $apiKey, $spaceId);
+        $logger = self::createLogger();
+        $sdkProvider = new SdkProvider($settings);
+        $gateway = new WebhookManagementGateway($sdkProvider, $logger);
+        return new WebhookService($gateway, $logger);
+    }
+
+    /**
+     * Builds the registry of every (entity, state) pair this plugin's webhooks care about —
+     * the exact same three entities and state lists createWebhook.php always hardcoded
+     * (Transaction's 1472041829003, Transaction Invoice's 1472041816898, Refund's
+     * 1472041839405 match the enum's own IDs exactly). The listener values are Phase 5
+     * placeholders — see WalleePendingWebhookListener — since
+     * synchronizeWebhooks() (Phase 4) only reads the registry's keys.
+     */
+    public static function buildWebhookListenerRegistry(): WebhookListenerRegistry
+    {
+        $registry = new WebhookListenerRegistry();
+        $placeholder = new WalleePendingWebhookListener();
+
+        $transactionStates = [
+            TransactionState::AUTHORIZED,
+            TransactionState::DECLINE,
+            TransactionState::FAILED,
+            TransactionState::FULFILL,
+            TransactionState::VOIDED,
+            TransactionState::COMPLETED,
+        ];
+        foreach ($transactionStates as $state) {
+            $registry->addListener(WebhookListenerEnum::TRANSACTION, $state->value, $placeholder);
+        }
+
+        $invoiceStates = [
+            InvoiceState::NOT_APPLICABLE,
+            InvoiceState::PAID,
+            InvoiceState::DERECOGNIZED,
+        ];
+        foreach ($invoiceStates as $state) {
+            $registry->addListener(WebhookListenerEnum::TRANSACTION_INVOICE, $state->value, $placeholder);
+        }
+
+        $refundStates = [
+            RefundState::SUCCESSFUL,
+            RefundState::FAILED,
+        ];
+        foreach ($refundStates as $state) {
+            $registry->addListener(WebhookListenerEnum::REFUND, $state->value, $placeholder);
+        }
+
+        return $registry;
     }
 
     /**
@@ -228,6 +380,33 @@ class WalleePluginCoreBootstrap
         }
 
         return $result;
+    }
+
+    /**
+     * Converts a plugin-core Invoice into the deeply-nested plain array shape
+     * PaymentHelper::updateInvoice() has always consumed (the raw SDK's TransactionInvoice
+     * embedded a completion->lineItemVersion->transaction chain; plugin-core's Invoice
+     * only carries linkedTransactionId, so the linked transaction's own state — needed only
+     * when the invoice itself is NOT_APPLICABLE — is supplied separately by the caller,
+     * which already has to decide whether fetching it is necessary).
+     *
+     * @param Invoice $invoice
+     * @param string|null $linkedTransactionState
+     * @return array
+     */
+    public static function transactionInvoiceToArray(Invoice $invoice, ?string $linkedTransactionState = null): array
+    {
+        return [
+            'state' => $invoice->state->value,
+            'completion' => [
+                'lineItemVersion' => [
+                    'transaction' => [
+                        'id' => $invoice->linkedTransactionId,
+                        'state' => $linkedTransactionState,
+                    ],
+                ],
+            ],
+        ];
     }
 
     /**

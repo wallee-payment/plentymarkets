@@ -2,28 +2,20 @@
 namespace Wallee\Services;
 
 use Plenty\Modules\Cron\Contracts\CronHandler;
-use Plenty\Plugin\ConfigRepository;
 use Plenty\Plugin\Log\Loggable;
 use Wallee\Contracts\WebhookRepositoryContract;
-use Wallee\Helper\PaymentHelper;
-use Wallee\Models\Webhook;
+use WhitelabelMachineName\PluginCore\Http\Request;
+use WhitelabelMachineName\PluginCore\Log\LoggerInterface as PluginCoreLoggerInterface;
+use WhitelabelMachineName\PluginCore\Webhook\Enum\WebhookListener as WebhookListenerEnum;
+use WhitelabelMachineName\PluginCore\Webhook\StateFetcherInterface;
+use WhitelabelMachineName\PluginCore\Webhook\StateValidator;
+use WhitelabelMachineName\PluginCore\Webhook\WebhookLifecycleHandler;
+use WhitelabelMachineName\PluginCore\Webhook\WebhookProcessor;
 
 class WebhookCronHandler extends CronHandler
 {
 
     use Loggable;
-
-    /**
-     *
-     * @var ConfigRepository
-     */
-    private $config;
-
-    /**
-     *
-     * @var PaymentHelper
-     */
-    private $paymentHelper;
 
     /**
      *
@@ -33,32 +25,44 @@ class WebhookCronHandler extends CronHandler
 
     /**
      *
-     * @var WalleeSdkService
-     */
-    private $sdkService;
-
-    /**
-     *
      * @var WebhookRepositoryContract
      */
     private $webhookRepository;
 
     /**
+     *
+     * @var WebhookProcessor
+     */
+    private $webhookProcessor;
+
+    /**
      * PaymentController constructor.
      *
-     * @param ConfigRepository $config
-     * @param PaymentHelper $paymentHelper
+     * WebhookProcessor is assembled here, not injected directly, because its
+     * WebhookListenerRegistry has to be built with real listeners first (see
+     * WalleeWebhookListenerRegistryBuilder) — there is nothing to bind()
+     * it to, since plugin-core ships no default implementation of its own.
+     *
      * @param PaymentService $paymentService
-     * @param WalleeSdkService $sdkService
      * @param WebhookRepositoryContract $webhookRepository
+     * @param WalleeWebhookListenerRegistryBuilder $registryBuilder
+     * @param StateValidator $stateValidator
+     * @param WebhookLifecycleHandler $lifecycleHandler
+     * @param StateFetcherInterface $stateFetcher
+     * @param PluginCoreLoggerInterface $pluginCoreLogger
      */
-    public function __construct(ConfigRepository $config, PaymentHelper $paymentHelper, PaymentService $paymentService, WalleeSdkService $sdkService, WebhookRepositoryContract $webhookRepository)
-    {
-        $this->config = $config;
-        $this->paymentHelper = $paymentHelper;
+    public function __construct(
+        PaymentService $paymentService,
+        WebhookRepositoryContract $webhookRepository,
+        WalleeWebhookListenerRegistryBuilder $registryBuilder,
+        StateValidator $stateValidator,
+        WebhookLifecycleHandler $lifecycleHandler,
+        StateFetcherInterface $stateFetcher,
+        PluginCoreLoggerInterface $pluginCoreLogger
+    ) {
         $this->paymentService = $paymentService;
-        $this->sdkService = $sdkService;
         $this->webhookRepository = $webhookRepository;
+        $this->webhookProcessor = new WebhookProcessor($registryBuilder->build(), $stateValidator, $lifecycleHandler, $stateFetcher, $pluginCoreLogger);
     }
 
     public function handle()
@@ -91,6 +95,13 @@ class WebhookCronHandler extends CronHandler
                     continue;
                 }
 
+                $technicalName = $this->resolveTechnicalName($webhook->listenerEntityTechnicalName);
+                if ($technicalName === null) {
+                    // Not one of the three entities this plugin registers listeners for —
+                    // leave the row queued, same as the old if/elseif's silent fall-through.
+                    continue;
+                }
+
                 $this->getLogger(__METHOD__)->info(
                     'Wallee::processWebhook',
                     [
@@ -100,60 +111,61 @@ class WebhookCronHandler extends CronHandler
                         'spaceId' => $webhook->spaceId,
                     ],
                 );
-                $result = $this->processWebhook($webhook);
-                if ($result) {
-                    $this->webhookRepository->deleteWebhook($webhook->id);
-                }
+
+                $this->webhookProcessor->process($this->buildRequest($technicalName, $webhook->entityId, $webhook->spaceId));
+
+                // process() returns normally for every outcome that doesn't need a retry
+                // (processed, a stale/impossible transition ignored, an already-up-to-date
+                // duplicate) and only throws for a genuine failure — matching the old
+                // per-branch "return true unless something threw" contract this replaces.
+                $this->webhookRepository->deleteWebhook($webhook->id);
             } catch (\Exception $e) {
                 $this->getLogger(__METHOD__)->error('The webhook processing failed.', $e);
             }
         }
     }
 
-    protected function processWebhook(Webhook $webhook)
+    /**
+     * Builds the synthetic request WebhookProcessor expects from a queued row. No
+     * x-signature header: the queue row never stored the original payload's signature
+     * (by design — see the migration spec's D12), so this always takes
+     * DefaultStateFetcher's unsigned path, re-fetching authoritative state from the
+     * gateway itself — the same thing the old per-branch getTransaction/
+     * getTransactionInvoice/getRefund calls already did.
+     *
+     * @param string $technicalName
+     * @param int $entityId
+     * @param int $spaceId
+     * @return Request
+     */
+    private function buildRequest(string $technicalName, int $entityId, int $spaceId): Request
     {
-        if (strtolower($webhook->listenerEntityTechnicalName) == 'transaction') {
-            $transactionId = $webhook->entityId;
-            $transaction = $this->sdkService->call('getTransaction', [
-                'id' => $transactionId,
-                'spaceId' => $webhook->spaceId
-            ]);
-            if (empty($transaction)) {
-                $this->getLogger(__METHOD__)->error('The transaction was not found.', $transactionId);
-                return true;
-            }
-            if (is_array($transaction) && isset($transaction['error'])) {
-                throw new \Exception($transaction['error_msg']);
-            }
-            return $this->paymentHelper->updatePlentyPayment($transaction);
-        } elseif (strtolower($webhook->listenerEntityTechnicalName) == 'transactioninvoice') {
-            $transactionInvoiceId = $webhook->entityId;
-            $transactionInvoice = $this->sdkService->call('getTransactionInvoice', [
-                'id' => $transactionInvoiceId,
-                'spaceId' => $webhook->spaceId
-            ]);
-            if (empty($transactionInvoice)) {
-                $this->getLogger(__METHOD__)->error('The transaction invoice was not found.', $transactionInvoiceId);
-                return true;
-            }
-            if (is_array($transactionInvoice) && isset($transactionInvoice['error'])) {
-                throw new \Exception($transactionInvoice['error_msg']);
-            }
-            return $this->paymentHelper->updateInvoice($transactionInvoice);
-        } elseif (strtolower($webhook->listenerEntityTechnicalName) == 'refund') {
-            $refundId = $webhook->entityId;
-            $refund = $this->sdkService->call('getRefund', [
-                'id' => $refundId,
-                'spaceId' => $webhook->spaceId
-            ]);
-            if (empty($refund)) {
-                $this->getLogger(__METHOD__)->error('The refund was not found.', $refundId);
-                return true;
-            }
-            if (is_array($refund) && isset($refund['error'])) {
-                throw new \Exception($refund['error_msg']);
-            }
-            return $this->paymentHelper->updateRefund($refund);
-        }
+        $body = [
+            'listenerEntityTechnicalName' => $technicalName,
+            'entityId' => $entityId,
+            'spaceId' => $spaceId,
+        ];
+
+        return Request::create([], $body, json_encode($body));
+    }
+
+    /**
+     * Normalizes the queue row's stored technical name to the exact PascalCase form
+     * WebhookListenerEnum::fromTechnicalName() expects, returning null for anything this
+     * plugin doesn't register a listener for. Normalizes defensively rather than trusting
+     * the stored casing: every existing check on this value already lowercased before
+     * comparing, which only makes sense if the exact incoming casing was never relied on.
+     *
+     * @param string $storedTechnicalName
+     * @return string|null
+     */
+    private function resolveTechnicalName(string $storedTechnicalName): ?string
+    {
+        return match (strtolower($storedTechnicalName)) {
+            'transaction' => WebhookListenerEnum::TRANSACTION->getTechnicalName(),
+            'transactioninvoice' => WebhookListenerEnum::TRANSACTION_INVOICE->getTechnicalName(),
+            'refund' => WebhookListenerEnum::REFUND->getTechnicalName(),
+            default => null,
+        };
     }
 }

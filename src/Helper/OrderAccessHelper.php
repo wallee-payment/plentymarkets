@@ -234,6 +234,38 @@ class OrderAccessHelper
     }
 
     /**
+     * Returns the id of the wallee refund linked to the given order, for a refund
+     * (credit note) order rather than the original order it refunds.
+     *
+     * Mirrors getTransactionIdForOrder(): PaymentService::refund() assigns the refund's
+     * Payment record to the refund order itself (assignPlentyPaymentToPlentyOrder()), so
+     * the same payment-property lookup applies here, just against the refund order and
+     * PaymentProperty::TYPE_REFUND_ID instead of the original order and TYPE_TRANSACTION_ID.
+     *
+     * @param Order $refundOrder
+     * @return string|null
+     */
+    public function getRefundIdForOrder(Order $refundOrder)
+    {
+        $payments = $this->paymentRepository->getPaymentsByOrderId($refundOrder->id);
+        foreach (array_reverse($payments) as $payment) {
+            /* @var Payment $payment */
+            if ($payment->status == Payment::STATUS_CANCELED) {
+                continue;
+            }
+            if (! $this->paymentHelper->isWalleePaymentMopId($payment->mopId)) {
+                continue;
+            }
+            $refundId = $this->paymentHelper->getPaymentPropertyValue($payment, PaymentProperty::TYPE_REFUND_ID);
+            if (! empty($refundId)) {
+                return $refundId;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Returns true if any transaction linked to the given order was created in the
      * current frontend session, i.e. the visitor just tried to pay for this order.
      *

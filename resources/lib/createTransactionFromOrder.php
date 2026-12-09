@@ -1,25 +1,107 @@
 <?php
-use Wallee\Sdk\Service\TransactionService;
-use Wallee\Sdk\Service\LanguageService;
-use Wallee\Sdk\Model\TransactionCreate;
-use Wallee\Sdk\Model\LineItemCreate;
-use Wallee\Sdk\Model\AddressCreate;
-use Wallee\Sdk\Model\TaxCreate;
-use Wallee\Sdk\Service\PaymentMethodConfigurationService;
-use Wallee\Sdk\Model\EntityQuery;
-use Wallee\Sdk\Model\EntityQueryFilter;
-use Wallee\Sdk\Service\CurrencyService;
-use Wallee\Sdk\Model\Gender;
-use Wallee\Sdk\Model\TransactionPending;
-use Wallee\Sdk\Model\LineItemType;
-use Wallee\Sdk\Model\LineItemAttributeCreate;
+use WhitelabelMachineName\PluginCore\Customer\CompanyDetails;
+use WhitelabelMachineName\PluginCore\Customer\Gender;
+use WhitelabelMachineName\PluginCore\Customer\PersonalDetails;
+use WhitelabelMachineName\PluginCore\Address\Address;
+use WhitelabelMachineName\PluginCore\LineItem\LineItem;
+use WhitelabelMachineName\PluginCore\LineItem\LineItemAttribute;
+use WhitelabelMachineName\PluginCore\LineItem\LineItemAttributeCollection;
+use WhitelabelMachineName\PluginCore\LineItem\LineItemCollection;
+use WhitelabelMachineName\PluginCore\Tax\Tax;
+use WhitelabelMachineName\PluginCore\Transaction\CustomersPresence;
+use WhitelabelMachineName\PluginCore\Transaction\TransactionContext;
+use WhitelabelMachineName\PluginCore\SharedKernel\Url;
 use Wallee\Helper\OrderItemSkuHelper;
 
-require_once __DIR__ . '/WalleeSdkHelper.php';
+require_once __DIR__ . '/WalleePluginCoreBootstrap.php';
 
-$client = WalleeSdkHelper::getApiClient(SdkRestApi::getParam('gatewayBasePath'), SdkRestApi::getParam('apiUserId'), SdkRestApi::getParam('apiUserKey'));
+// IETF BCP 47 mapping for this plugin's four supported shop languages — hardcoded
+// rather than round-tripping through the SDK's LanguageService.
+const WHITE_LABEL_MACHINE_NAME_IETF_LANGUAGE_MAP = [
+    'de' => 'de-DE',
+    'en' => 'en-US',
+    'fr' => 'fr-FR',
+    'it' => 'it-IT',
+];
 
-function getItemAmount($orderItem) {
+function walleeCheckForDuplicatePrefix($id, array $seenIds, $key)
+{
+    if (! in_array($id, $seenIds)) {
+        return '';
+    }
+    return '_duplicate_' . $key;
+}
+
+function walleeParseDateOfBirth($value): ?\DateTimeImmutable
+{
+    if (empty($value)) {
+        return null;
+    }
+    try {
+        return new \DateTimeImmutable($value);
+    } catch (\Exception $e) {
+        return null;
+    }
+}
+
+function walleeMapGender($value): ?Gender
+{
+    if (empty($value)) {
+        return null;
+    }
+    return match (strtolower($value)) {
+        'male' => Gender::MALE,
+        'female' => Gender::FEMALE,
+        default => null,
+    };
+}
+
+function walleeBuildAddress(array $source): Address
+{
+    $address = new Address();
+    $address->city = $source['city'] ?? null;
+    $address->country = $source['country'] ?? null;
+    $address->phoneNumber = $source['phoneNumber'] ?? null;
+    $address->postcode = $source['postCode'] ?? null;
+    $address->street = $source['street'] ?? null;
+    return $address;
+}
+
+function walleeBuildPersonalDetails(array $source): PersonalDetails
+{
+    return new PersonalDetails(
+        dateOfBirth: walleeParseDateOfBirth($source['dateOfBirth'] ?? null),
+        emailAddress: $source['emailAddress'] ?? null,
+        familyName: $source['familyName'] ?? null,
+        gender: walleeMapGender($source['gender'] ?? null),
+        givenName: $source['givenName'] ?? null,
+    );
+}
+
+function walleeBuildCompanyDetails(array $source): ?CompanyDetails
+{
+    if (empty($source['organisationName'])) {
+        return null;
+    }
+    return new CompanyDetails(organizationName: $source['organisationName']);
+}
+
+function walleeResolveAllowedPaymentMethodConfigurations($gatewayBasePath, $apiUserId, $apiUserKey, $spaceId, int $paymentMethodId): array
+{
+    $paymentMethodService = WalleePluginCoreBootstrap::createPaymentMethodService($gatewayBasePath, $apiUserId, $apiUserKey, $spaceId);
+    $activeConfigurations = $paymentMethodService->getPaymentMethods($spaceId, 'ACTIVE');
+
+    $allowed = [];
+    foreach ($activeConfigurations as $configuration) {
+        if ($configuration->id === $paymentMethodId) {
+            $allowed[] = $configuration->id;
+        }
+    }
+    return $allowed;
+}
+
+function walleeGetItemAmount($orderItem)
+{
     foreach ($orderItem['amounts'] as $amount) {
         if ($amount['isSystemCurrency'] == false) {
             return $amount;
@@ -28,58 +110,8 @@ function getItemAmount($orderItem) {
     return $orderItem['amounts'][0];
 }
 
-function buildLineItem($orderItem, $uniqueId, $sku, $type, $basketNetPrices, $currencyDecimalPlaces, $itemAttributes, $prefixIfDuplicated)
+function walleeGetOrderAmount($order)
 {
-    $itemAmount = getItemAmount($orderItem);
-
-    $lineItem = new LineItemCreate();
-    $lineItem->setUniqueId($uniqueId . $prefixIfDuplicated);
-    $lineItem->setSku($sku);
-    $lineItem->setName(mb_substr($orderItem['orderItemName'], 0, 150, "UTF-8"));
-    $lineItem->setQuantity((int) $orderItem['quantity']);
-    if ($basketNetPrices) {
-        $lineItem->setAmountIncludingTax(WalleeSdkHelper::roundAmount($itemAmount['priceNet'] * $orderItem['quantity'], $currencyDecimalPlaces));
-    } else {
-        $lineItem->setAmountIncludingTax(WalleeSdkHelper::roundAmount($itemAmount['priceGross'] * $orderItem['quantity'], $currencyDecimalPlaces));
-    }
-    if (isset($orderItem['vatRate']) && ! empty($orderItem['vatRate'])) {
-        $lineItem->setTaxes([
-            new TaxCreate([
-                'rate' => $orderItem['vatRate'],
-                'title' => 'Tax'
-            ])
-        ]);
-    }
-    $lineItem->setType($type);
-
-    $attributes = [];
-    foreach ($itemAttributes as $itemAttribute) {
-        $itemAttributeLabel = $itemAttribute['label'];
-        $itemAttributeValue = $itemAttribute['value'];
-
-        if (empty($itemAttributeLabel) && !empty($itemAttributeValue)) {
-            $itemAttributeLabel = $itemAttributeValue;
-        }
-
-        $itemAttributeLabel = mb_substr($itemAttributeLabel, 0, 512, "UTF-8");
-        $itemAttributeValue = mb_substr($itemAttributeValue, 0, 512, "UTF-8");
-
-        if (empty($itemAttributeLabel) || empty($itemAttributeValue)) {
-            continue;
-        }
-
-        $attribute = new LineItemAttributeCreate();
-        $attribute->setLabel($itemAttributeLabel);
-        $attribute->setValue($itemAttributeValue);
-        $attributes['property_' . $itemAttribute['key']] = $attribute;
-    }
-    if (! empty($attributes)) {
-        $lineItem->setAttributes($attributes);
-    }
-    return $lineItem;
-}
-
-function getOrderAmount($order) {
     foreach ($order['amounts'] as $amount) {
         if ($amount['isSystemCurrency'] == false) {
             return $amount;
@@ -88,12 +120,12 @@ function getOrderAmount($order) {
     return $order['amounts'][0];
 }
 
-function resolveProductSku($orderItem, $itemIdsByOrderItemId)
+function walleeResolveProductSku($orderItem, array $itemIdsByOrderItemId)
 {
-    if (isset($orderItem['id']) && isset($itemIdsByOrderItemId[$orderItem['id']]) && ! empty($itemIdsByOrderItemId[$orderItem['id']])) {
+    if (isset($orderItem['id']) && ! empty($itemIdsByOrderItemId[$orderItem['id']] ?? null)) {
         return $itemIdsByOrderItemId[$orderItem['id']];
     }
-    if (isset($orderItem['itemId']) && ! empty($orderItem['itemId'])) {
+    if (! empty($orderItem['itemId'] ?? null)) {
         return $orderItem['itemId'];
     }
     $itemIdFromSku = null;
@@ -103,224 +135,160 @@ function resolveProductSku($orderItem, $itemIdsByOrderItemId)
     if (! empty($itemIdFromSku)) {
         return $itemIdFromSku;
     }
-    if (isset($orderItem['itemVariationId']) && ! empty($orderItem['itemVariationId'])) {
+    if (! empty($orderItem['itemVariationId'] ?? null)) {
         return $orderItem['itemVariationId'];
     }
-
-    return isset($orderItem['id']) ? $orderItem['id'] : 'product';
+    return $orderItem['id'] ?? 'product';
 }
 
-function collectTransactionData($transactionRequest, $client, &$prefetch = null)
+function walleeBuildLineItem($orderItem, string $uniqueId, string $sku, string $type, bool $netPrices, array $itemAttributes, string $prefixIfDuplicated): LineItem
 {
-    $spaceId = SdkRestApi::getParam('spaceId');
+    $itemAmount = walleeGetItemAmount($orderItem);
+
+    $lineItem = new LineItem();
+    $lineItem->uniqueId = $uniqueId . $prefixIfDuplicated;
+    $lineItem->sku = $sku;
+    $lineItem->name = $orderItem['orderItemName'];
+    $lineItem->quantity = (float) $orderItem['quantity'];
+    $lineItem->shippingRequired = true;
+    $lineItem->type = $type;
+
+    $lineItem->amountIncludingTax = $netPrices
+        ? round($itemAmount['priceNet'] * $orderItem['quantity'], 2)
+        : round($itemAmount['priceGross'] * $orderItem['quantity'], 2);
+    $lineItem->unitPriceIncludingTax = $lineItem->quantity > 0 ? round($lineItem->amountIncludingTax / $lineItem->quantity, 2) : $lineItem->amountIncludingTax;
+
+    $vatRate = $orderItem['vatRate'] ?? null;
+    if (! empty($vatRate)) {
+        $lineItem->addTax(new Tax('Tax', (float) $vatRate));
+    }
+
+    $attributes = [];
+    foreach ($itemAttributes as $itemAttribute) {
+        $label = $itemAttribute['label'];
+        $value = $itemAttribute['value'];
+        if (empty($label) && ! empty($value)) {
+            $label = $value;
+        }
+        if (empty($label) || empty($value)) {
+            continue;
+        }
+        $attributes[] = new LineItemAttribute('property_' . $itemAttribute['key'], $label, $value);
+    }
+    if (! empty($attributes)) {
+        $lineItem->attributes = new LineItemAttributeCollection(...$attributes);
+    }
+
+    return $lineItem;
+}
+
+function walleeCollectTransactionContext($gatewayBasePath, $apiUserId, $apiUserKey, ?int $transactionId, string $failedUrl, array $allowedPaymentMethodConfigurations): TransactionContext
+{
+    $spaceId = (int) SdkRestApi::getParam('spaceId');
     $order = SdkRestApi::getParam('order');
-    $orderAmount = getOrderAmount($order);
+    $orderAmount = walleeGetOrderAmount($order);
 
-    $transactionRequest->setCurrency($orderAmount['currency']);
-    $transactionRequest->setCustomerId(SdkRestApi::getParam('customerId')); // FIXME: only set customer id if customer has account.
-    $transactionRequest->setMerchantReference($order['id']);
-    $transactionRequest->setSuccessUrl(SdkRestApi::getParam('successUrl'));
-    $transactionRequest->setFailedUrl(SdkRestApi::getParam('checkoutUrl'));
+    $context = new TransactionContext();
+    $context->spaceId = $spaceId;
+    $context->transactionId = $transactionId;
+    $context->currencyCode = $orderAmount['currency'];
+    $context->customerId = (string) SdkRestApi::getParam('customerId'); // FIXME: only set customer id if customer has account.
+    $context->merchantReference = (string) $order['id'];
+    $context->successUrl = new Url(SdkRestApi::getParam('successUrl'));
+    $context->failedUrl = new Url($failedUrl);
+    $context->language = WHITE_LABEL_MACHINE_NAME_IETF_LANGUAGE_MAP[SdkRestApi::getParam('language')] ?? 'en-US';
 
-    // languages/currencies are platform-static and pmConfig is identical for the
-    // same payment method, so we fetch each once (first pass) and reuse it on the
-    // second pass via $prefetch — saving ~3 redundant round-trips per transaction.
-    if (is_array($prefetch) && array_key_exists('languages', $prefetch)) {
-        $languages = $prefetch['languages'];
-    } else {
-        $service = new LanguageService($client);
-        $languages = $service->all();
-        if (is_array($prefetch)) { $prefetch['languages'] = $languages; }
-    }
-    foreach ($languages as $language) {
-        if ($language->getIso2Code() == SdkRestApi::getParam('language') && $language->getPrimaryOfGroup()) {
-            $transactionRequest->setLanguage($language->getIetfCode());
-        }
-    }
-
-    $currencyDecimalPlaces = 2;
-    if (is_array($prefetch) && array_key_exists('currencies', $prefetch)) {
-        $currencies = $prefetch['currencies'];
-    } else {
-        $currencyService = new CurrencyService($client);
-        $currencies = $currencyService->all();
-        if (is_array($prefetch)) { 
-            $prefetch['currencies'] = $currencies;
-        }
-    }
-    foreach ($currencies as $currency) {
-        if ($currency->getCurrencyCode() == $orderAmount['currency']) {
-            $currencyDecimalPlaces = $currency->getFractionDigits();
-            break;
-        }
-    }
-
-    $netPrices = $orderAmount['isNet'];
+    $netPrices = (bool) $orderAmount['isNet'];
     $itemAttributes = SdkRestApi::getParam('itemAttributes');
     $itemIdsByOrderItemId = SdkRestApi::getParam('itemIdsByOrderItemId');
     if (! is_array($itemIdsByOrderItemId)) {
         $itemIdsByOrderItemId = [];
     }
+
     $lineItems = [];
-    $arrayOfItemIdsInLoop = [];
+    $seenVariationIds = [];
 
     foreach ($order['orderItems'] as $key => $orderItem) {
-        $prefixIfDuplicated = WalleeSdkHelper::checkForDuplicatePrefix($orderItem['itemVariationId'], $arrayOfItemIdsInLoop, $key);
-        $arrayOfItemIdsInLoop[] = $orderItem['itemVariationId'];
+        $prefixIfDuplicated = walleeCheckForDuplicatePrefix($orderItem['itemVariationId'], $seenVariationIds, $key);
+        $seenVariationIds[] = $orderItem['itemVariationId'];
 
-        $attributes = isset($itemAttributes[$orderItem['id']]) ? $itemAttributes[$orderItem['id']] : [];
-        if ($orderItem['typeId'] == 1 || $orderItem['typeId'] == 2 || $orderItem['typeId'] == 3) {
-            // VARIATION
-            $lineItemUniqueId = $orderItem['itemVariationId'];
-            $lineItemSku = resolveProductSku($orderItem, $itemIdsByOrderItemId);
-            $lineItem = buildLineItem($orderItem, $lineItemUniqueId, $lineItemSku, LineItemType::PRODUCT, $netPrices, $currencyDecimalPlaces, $attributes, $prefixIfDuplicated);
-            $lineItem->setShippingRequired(true);
-            $lineItems[] = $lineItem;
-        } elseif ($orderItem['typeId'] == 4 || $orderItem['typeId'] == 5) {
-            // GIFT_CARD
-            $lineItem = buildLineItem($orderItem, 'coupon-discount', 'coupon-discount', LineItemType::DISCOUNT, $netPrices, $currencyDecimalPlaces, $attributes, $prefixIfDuplicated);
-            $lineItems[] = $lineItem;
+        $attributes = $itemAttributes[$orderItem['id']] ?? [];
+
+        if (in_array($orderItem['typeId'], [1, 2, 3], true)) {
+            // VARIATION / ITEM_BUNDLE / BUNDLE_COMPONENT
+            $sku = walleeResolveProductSku($orderItem, $itemIdsByOrderItemId);
+            $lineItems[] = walleeBuildLineItem($orderItem, $orderItem['itemVariationId'], $sku, LineItem::TYPE_PRODUCT, $netPrices, $attributes, $prefixIfDuplicated);
+        } elseif (in_array($orderItem['typeId'], [4, 5], true)) {
+            // PROMOTIONAL_COUPON / GIFT_CARD
+            $lineItems[] = walleeBuildLineItem($orderItem, 'coupon-discount', 'coupon-discount', LineItem::TYPE_DISCOUNT, $netPrices, $attributes, $prefixIfDuplicated);
         } elseif ($orderItem['typeId'] == 6) {
-            // SHIPPING
-            $lineItems[] = buildLineItem($orderItem, 'shipping', 'shipping', LineItemType::SHIPPING, false, $currencyDecimalPlaces, $attributes, $prefixIfDuplicated);
+            // SHIPPING_COSTS — always priced gross, matching the legacy behavior.
+            $lineItems[] = walleeBuildLineItem($orderItem, 'shipping', 'shipping', LineItem::TYPE_SHIPPING, false, $attributes, $prefixIfDuplicated);
         } elseif ($orderItem['typeId'] == 7) {
-            // PAYMENT SURCHARGE
-            $lineItems[] = buildLineItem($orderItem, 'payment-fee', 'payment-fee', LineItemType::FEE, $netPrices, $currencyDecimalPlaces, $attributes, $prefixIfDuplicated);
+            // PAYMENT_SURCHARGE
+            $lineItems[] = walleeBuildLineItem($orderItem, 'payment-fee', 'payment-fee', LineItem::TYPE_FEE, $netPrices, $attributes, $prefixIfDuplicated);
         } elseif ($orderItem['typeId'] == 8) {
-            // GIFT WRAP
-            $lineItems[] = buildLineItem($orderItem, 'gift-wrap', 'gift-wrap', LineItemType::FEE, $netPrices, $currencyDecimalPlaces, $attributes, $prefixIfDuplicated);
+            // GIFT_WRAP
+            $lineItems[] = walleeBuildLineItem($orderItem, 'gift-wrap', 'gift-wrap', LineItem::TYPE_FEE, $netPrices, $attributes, $prefixIfDuplicated);
         }
     }
 
-    $lineItemTotalAmount = WalleeSdkHelper::calculateLineItemTotalAmount($lineItems);
-    $basketAmount = $netPrices ? $orderAmount['netTotal'] : $orderAmount['grossTotal'];
-    if (WalleeSdkHelper::roundAmount($lineItemTotalAmount, $currencyDecimalPlaces) > WalleeSdkHelper::roundAmount($basketAmount, $currencyDecimalPlaces)) {
-        $lineItem = new LineItemCreate();
-        $lineItem->setUniqueId('adjustment');
-        $lineItem->setSku('adjustment');
-        $lineItem->setName('Adjustment');
-        $lineItem->setQuantity(1);
-        $lineItem->setAmountIncludingTax(WalleeSdkHelper::roundAmount($basketAmount - $lineItemTotalAmount, $currencyDecimalPlaces));
-        $lineItem->setType('DISCOUNT');
-        $lineItems[] = $lineItem;
-    } elseif ($lineItemTotalAmount < $basketAmount) {
-        $lineItem = new LineItemCreate();
-        $lineItem->setUniqueId('adjustment');
-        $lineItem->setSku('adjustment');
-        $lineItem->setName('Adjustment');
-        $lineItem->setQuantity(1);
-        $lineItem->setAmountIncludingTax(WalleeSdkHelper::roundAmount($basketAmount - $lineItemTotalAmount, $currencyDecimalPlaces));
-        $lineItem->setType('FEE');
-        $lineItems[] = $lineItem;
-    }
-    $transactionRequest->setLineItems($lineItems);
+    $context->lineItems = new LineItemCollection(...$lineItems);
+    // No manual "adjustment" line item — LineItemConsistencyService reconciles
+    // expectedGrandTotal against the line item sum automatically.
+    $context->expectedGrandTotal = round($netPrices ? $orderAmount['netTotal'] : $orderAmount['grossTotal'], 2);
 
-    $basketBillingAddress = SdkRestApi::getParam('billingAddress');
-    $billingAddress = new AddressCreate();
-    $billingAddress->setCity(mb_substr($basketBillingAddress['city'], 0, 100, "UTF-8"));
-    $billingAddress->setCountry($basketBillingAddress['country']);
-    $billingAddress->setDateOfBirth($basketBillingAddress['dateOfBirth']);
-    $billingAddress->setEmailAddress(mb_substr($basketBillingAddress['emailAddress'], 0, 254, "UTF-8"));
-    $billingAddress->setFamilyName(mb_substr($basketBillingAddress['familyName'], 0, 100, "UTF-8"));
-    $billingAddress->setGivenName(mb_substr($basketBillingAddress['givenName'], 0, 100, "UTF-8"));
-    $billingAddress->setOrganizationName(mb_substr($basketBillingAddress['organisationName'], 0, 100, "UTF-8"));
-    $billingAddress->setPhoneNumber($basketBillingAddress['phoneNumber']);
-    $billingAddress->setPostCode(mb_substr($basketBillingAddress['postCode'], 0, 40, "UTF-8"));
-    $billingAddress->setStreet(mb_substr($basketBillingAddress['street'], 0, 300, "UTF-8"));
+    $orderBillingAddress = SdkRestApi::getParam('billingAddress');
+    $context->billingAddress = walleeBuildAddress($orderBillingAddress);
+    $context->billingPersonalDetails = walleeBuildPersonalDetails($orderBillingAddress);
+    $context->billingCompanyDetails = walleeBuildCompanyDetails($orderBillingAddress);
 
-    if (isset($basketBillingAddress['gender'])) {
-        if (strtolower($basketBillingAddress['gender']) == 'male') {
-            $billingAddress->setGender(Gender::MALE);
-        } else if (strtolower($basketBillingAddress['gender']) == 'female') {
-            $billingAddress->setGender(Gender::FEMALE);
-        }
-    }
-
-    $transactionRequest->setBillingAddress($billingAddress);
-
-    $basketShippingAddress = SdkRestApi::getParam('shippingAddress');
-    $shippingAddress = new AddressCreate();
-    $shippingAddress->setCity(mb_substr($basketShippingAddress['city'], 0, 100, "UTF-8"));
-    $shippingAddress->setCountry($basketShippingAddress['country']);
-    $shippingAddress->setDateOfBirth($basketShippingAddress['dateOfBirth']);
-    $shippingAddress->setEmailAddress(mb_substr($basketShippingAddress['emailAddress'], 0, 254, "UTF-8"));
-    $shippingAddress->setFamilyName(mb_substr($basketShippingAddress['familyName'], 0, 100, "UTF-8"));
-    $shippingAddress->setGivenName(mb_substr($basketShippingAddress['givenName'], 0, 100, "UTF-8"));
-    $shippingAddress->setOrganizationName(mb_substr($basketShippingAddress['organisationName'], 0, 100, "UTF-8"));
-    $shippingAddress->setPhoneNumber($basketShippingAddress['phoneNumber']);
-    $shippingAddress->setPostCode(mb_substr($basketShippingAddress['postCode'], 0, 40, "UTF-8"));
-    $shippingAddress->setStreet(mb_substr($basketShippingAddress['street'], 0, 300, "UTF-8"));
-
-    if (isset($basketShippingAddress['gender'])) {
-        if (strtolower($basketShippingAddress['gender']) == 'male') {
-            $shippingAddress->setGender(Gender::MALE);
-        } else if (strtolower($basketShippingAddress['gender']) == 'female') {
-            $shippingAddress->setGender(Gender::FEMALE);
-        }
-    }
-
-    $transactionRequest->setShippingAddress($shippingAddress);
+    $orderShippingAddress = SdkRestApi::getParam('shippingAddress');
+    $context->shippingAddress = walleeBuildAddress($orderShippingAddress);
+    $context->shippingPersonalDetails = walleeBuildPersonalDetails($orderShippingAddress);
+    $context->shippingCompanyDetails = walleeBuildCompanyDetails($orderShippingAddress);
 
     $paymentMethod = SdkRestApi::getParam('paymentMethod');
-    $paymentMethodId = (int) $paymentMethod['paymentKey'];
+    $context->metaData = ['plentyPaymentMethodId' => (string) (int) $paymentMethod['id']];
+    $context->allowedPaymentMethodConfigurations = $allowedPaymentMethodConfigurations;
 
-    $metaData = $transactionRequest->getMetaData();
-    if (!is_array($metaData)) {
-        $metaData = [];
-    }
-    $metaData['plentyPaymentMethodId'] = (int) $paymentMethod['id'];
-    $transactionRequest->setMetaData($metaData);
+    $context->autoConfirmationEnabled = false;
+    $context->chargeRetryEnabled = false;
+    $context->customersPresence = CustomersPresence::VIRTUAL_PRESENT;
 
-    if (is_array($prefetch) && array_key_exists('pmConfigs', $prefetch)) {
-        $paymentMethodConfigurations = $prefetch['pmConfigs'];
-    } else {
-        $paymentMethodConfigurationService = new PaymentMethodConfigurationService($client);
-        $query = new EntityQuery();
-        $query->setNumberOfEntities(20);
-        $filter = new EntityQueryFilter();
-        $filter->setType(\Wallee\Sdk\Model\EntityQueryFilterType::_AND);
-        $filter->setChildren([
-            WalleeSdkHelper::createEntityFilter('state', \Wallee\Sdk\Model\CreationEntityState::ACTIVE),
-            WalleeSdkHelper::createEntityFilter('paymentMethod', $paymentMethodId)
-        ]);
-        $query->setFilter($filter);
-        $paymentMethodConfigurations = $paymentMethodConfigurationService->search($spaceId, $query);
-        if (is_array($prefetch)) { 
-            $prefetch['pmConfigs'] = $paymentMethodConfigurations;
-        }
-    }
-
-    $allowedPaymentMethodConfigurations = [];
-    foreach ($paymentMethodConfigurations as $paymentMethodConfiguration) {
-        $allowedPaymentMethodConfigurations[] = $paymentMethodConfiguration->getId();
-    }
-
-    $transactionRequest->setAllowedPaymentMethodConfigurations($allowedPaymentMethodConfigurations);
+    return $context;
 }
 
-// Shared cache of static lookups, populated on the first collectTransactionData
-// pass and reused on the second so the confirm pass skips the re-fetch.
-$prefetch = [];
+$gatewayBasePath = SdkRestApi::getParam('gatewayBasePath');
+$apiUserId = SdkRestApi::getParam('apiUserId');
+$apiUserKey = SdkRestApi::getParam('apiUserKey');
 
-$service = new TransactionService($client);
-$spaceId = SdkRestApi::getParam('spaceId');
-$transactionId = SdkRestApi::getParam('transactionId');
-if (! empty($transactionId)) {
-    $createdTransaction = $service->read($spaceId, $transactionId);
-} else {
-    $transactionRequest = new TransactionCreate();
-    collectTransactionData($transactionRequest, $client, $prefetch);
-    $transactionRequest->setAutoConfirmationEnabled(false);
-    $transactionRequest->setChargeRetryEnabled(false);
-    $transactionRequest->setCustomersPresence(\Wallee\Sdk\Model\CustomersPresence::VIRTUAL_PRESENT);
-    $createdTransaction = $service->create($spaceId, $transactionRequest);
+$transactionService = WalleePluginCoreBootstrap::createTransactionService($gatewayBasePath, $apiUserId, $apiUserKey, SdkRestApi::getParam('spaceId'));
+$persistence = WalleePluginCoreBootstrap::createTransactionPersistence();
+
+$knownTransactionId = SdkRestApi::getParam('transactionId');
+$knownTransactionId = ! empty($knownTransactionId) ? (int) $knownTransactionId : null;
+
+$spaceId = (int) SdkRestApi::getParam('spaceId');
+$paymentMethodId = (int) SdkRestApi::getParam('paymentMethod')['paymentKey'];
+$allowedPaymentMethodConfigurations = walleeResolveAllowedPaymentMethodConfigurations($gatewayBasePath, $apiUserId, $apiUserKey, $spaceId, $paymentMethodId);
+
+$failedUrlBase = SdkRestApi::getParam('failedUrl');
+$failedUrl = $knownTransactionId !== null ? $failedUrlBase . '/' . $knownTransactionId : $failedUrlBase;
+
+$context = walleeCollectTransactionContext($gatewayBasePath, $apiUserId, $apiUserKey, $knownTransactionId, $failedUrl, $allowedPaymentMethodConfigurations);
+$result = $transactionService->upsert($context, $persistence);
+
+if ($knownTransactionId === null) {
+    // The transaction was just created, so failedUrl above couldn't carry its ID yet —
+    // send the final data again now that the ID is known (mirrors the legacy two-pass
+    // create-then-update behavior).
+    $context = walleeCollectTransactionContext($gatewayBasePath, $apiUserId, $apiUserKey, $result->id, $failedUrlBase . '/' . $result->id, $allowedPaymentMethodConfigurations);
+    $result = $transactionService->upsert($context, $persistence);
 }
 
-$pendingTransaction = new TransactionPending();
-$pendingTransaction->setId($createdTransaction->getId());
-$pendingTransaction->setVersion($createdTransaction->getVersion());
-collectTransactionData($pendingTransaction, $client, $prefetch);
-$pendingTransaction->setFailedUrl(SdkRestApi::getParam('failedUrl') . '/' . $createdTransaction->getId());
-$transactionResponse = $service->confirm($spaceId, $pendingTransaction);
+// confirmTransaction() only transitions PENDING -> CONFIRMED; it does not resend data,
+// so the upsert() above (not this call) is what carries the final order data to the gateway.
+$confirmed = $transactionService->confirmTransaction($result->spaceId, $result->id);
 
-return WalleeSdkHelper::convertData($transactionResponse);
+return WalleePluginCoreBootstrap::transactionToArray($confirmed);

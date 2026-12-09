@@ -57,6 +57,7 @@ class WalleeRouteServiceProvider extends RouteServiceProvider
         $documentEndpoints = [
             'download-invoice' => 'downloadInvoice',
             'download-packing-slip' => 'downloadPackingSlip',
+            'download-refund-document' => 'downloadRefundDocument',
         ];
 
         foreach ($documentEndpoints as $endpoint => $action) {

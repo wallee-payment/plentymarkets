@@ -1,13 +1,13 @@
 <?php
-use Wallee\Sdk\Service\TransactionService;
+require_once __DIR__ . '/WalleePluginCoreBootstrap.php';
 
-require_once __DIR__ . '/WalleeSdkHelper.php';
+$documentService = WalleePluginCoreBootstrap::createDocumentService(
+    SdkRestApi::getParam('gatewayBasePath'),
+    SdkRestApi::getParam('apiUserId'),
+    SdkRestApi::getParam('apiUserKey'),
+    SdkRestApi::getParam('spaceId')
+);
 
-$client = WalleeSdkHelper::getApiClient(SdkRestApi::getParam('gatewayBasePath'), SdkRestApi::getParam('apiUserId'), SdkRestApi::getParam('apiUserKey'));
+$document = $documentService->getPackingSlip((int) SdkRestApi::getParam('spaceId'), (int) SdkRestApi::getParam('id'));
 
-$spaceId = SdkRestApi::getParam('spaceId');
-
-$service = new TransactionService($client);
-$invoiceDocument = $service->getPackingSlip($spaceId, SdkRestApi::getParam('id'));
-
-return WalleeSdkHelper::convertData($invoiceDocument);
+return WalleePluginCoreBootstrap::documentToArray($document);

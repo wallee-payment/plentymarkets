@@ -1,13 +1,24 @@
 <?php
-use Wallee\Sdk\Service\TransactionInvoiceService;
+use WhitelabelMachineName\PluginCore\Transaction\Invoice\State as InvoiceState;
 
-require_once __DIR__ . '/WalleeSdkHelper.php';
+require_once __DIR__ . '/WalleePluginCoreBootstrap.php';
 
-$client = WalleeSdkHelper::getApiClient(SdkRestApi::getParam('gatewayBasePath'), SdkRestApi::getParam('apiUserId'), SdkRestApi::getParam('apiUserKey'));
+$gatewayBasePath = SdkRestApi::getParam('gatewayBasePath');
+$apiUserId = SdkRestApi::getParam('apiUserId');
+$apiUserKey = SdkRestApi::getParam('apiUserKey');
+$spaceId = (int) SdkRestApi::getParam('spaceId');
 
-$spaceId = SdkRestApi::getParam('spaceId');
+$invoiceService = WalleePluginCoreBootstrap::createInvoiceService($gatewayBasePath, $apiUserId, $apiUserKey, $spaceId);
 
-$service = new TransactionInvoiceService($client);
-$transactionInvoice = $service->read($spaceId, SdkRestApi::getParam('id'));
+$invoice = $invoiceService->get($spaceId, (int) SdkRestApi::getParam('id'));
 
-return WalleeSdkHelper::convertData($transactionInvoice);
+// PaymentHelper::updateInvoice() only needs the linked transaction's own state when the
+// invoice itself is NOT_APPLICABLE — skip the extra round trip otherwise.
+$linkedTransactionState = null;
+if ($invoice->state === InvoiceState::NOT_APPLICABLE && $invoice->linkedTransactionId !== null) {
+    $transactionService = WalleePluginCoreBootstrap::createTransactionService($gatewayBasePath, $apiUserId, $apiUserKey, $spaceId);
+    $transaction = $transactionService->getTransaction($spaceId, $invoice->linkedTransactionId);
+    $linkedTransactionState = $transaction->state->value;
+}
+
+return WalleePluginCoreBootstrap::transactionInvoiceToArray($invoice, $linkedTransactionState);

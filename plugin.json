@@ -45,7 +45,8 @@
 	"runOnBuild": [
 		"Wallee\\Migrations\\CreatePaymentMethods",
 		"Wallee\\Migrations\\CreateWebhooks",
-		"Wallee\\Migrations\\CreateWebhookTable"
+		"Wallee\\Migrations\\CreateWebhookTable",
+		"Wallee\\Migrations\\CreateWebhookEntityStateTable"
 	],
 	"dataProviders": [
 		{

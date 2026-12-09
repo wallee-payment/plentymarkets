@@ -8,7 +8,6 @@ use Plenty\Plugin\Http\Response;
 use Wallee\Helper\PaymentHelper;
 use Wallee\Services\PaymentService;
 use Plenty\Plugin\Log\Loggable;
-use Wallee\Services\WalleeSdkService;
 use Wallee\Contracts\WebhookRepositoryContract;
 
 class PaymentNotificationController extends Controller
@@ -48,12 +47,6 @@ class PaymentNotificationController extends Controller
 
     /**
      *
-     * @var WalleeSdkService
-     */
-    private $sdkService;
-
-    /**
-     *
      * @var WebhookRepositoryContract
      */
     private $webhookRepository;
@@ -66,7 +59,6 @@ class PaymentNotificationController extends Controller
      * @param ConfigRepository $config
      * @param PaymentHelper $paymentHelper
      * @param PaymentService $paymentService
-     * @param WalleeSdkService $sdkService
      * @param WebhookRepositoryContract $webhookRepository
      */
     public function __construct(
@@ -75,7 +67,6 @@ class PaymentNotificationController extends Controller
         ConfigRepository $config,
         PaymentHelper $paymentHelper,
         PaymentService $paymentService,
-        WalleeSdkService $sdkService,
         WebhookRepositoryContract $webhookRepository
     )
     {
@@ -84,40 +75,16 @@ class PaymentNotificationController extends Controller
         $this->config = $config;
         $this->paymentHelper = $paymentHelper;
         $this->paymentService = $paymentService;
-        $this->sdkService = $sdkService;
         $this->webhookRepository = $webhookRepository;
     }
 
     public function updateTransaction()
     {
-        $rawBody = $this->request->getContent();
         $signature = $this->request->header('x-signature');
 
         if (!$signature) {
             $this->getLogger(__METHOD__)->error('Webhook without signature');
             return $this->response->make('', 401);
-        }
-
-        try {
-            $decoded = json_decode($rawBody);
-
-            // $this->sdkService->validateWebhook(
-            //     $decoded->spaceId,
-            //     $signature,
-            //     $rawBody
-            // );
-
-        } catch (\Exception $e) {
-            $this->getLogger(__METHOD__)->error(
-                'Webhook signature validation failed',
-                [
-                    'exceptionMessage' => $e->getMessage(),
-                    'exceptionCode' => $e->getCode(),
-                    'file' => $e->getFile(),
-                    'line' => $e->getLine()
-                ]
-            );
-            return $this->response->make('', 403);
         }
 
         $webhookRequest = json_decode($this->request->getContent());

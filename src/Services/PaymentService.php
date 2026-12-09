@@ -989,15 +989,13 @@ class PaymentService
             'order' => $order
         ]);
         try {
+            // createRefund.php now throws InvalidRefundException/RefundException on failure
+            // (both extend \Exception, caught below) instead of returning an error-shaped array.
             $refund = $this->sdkService->call('createRefund', [
                 'transactionId' => $transactionId,
                 'refundOrder' => $refundOrder,
                 'order' => $order
             ]);
-
-            if (is_array($refund) && $refund['error']) {
-                throw new \Exception($refund['error_msg']);
-            }
 
             $payment = $this->paymentHelper->createRefundPlentyPayment($refund);
             $this->paymentHelper->assignPlentyPaymentToPlentyOrder($payment, $refundOrder->id);
