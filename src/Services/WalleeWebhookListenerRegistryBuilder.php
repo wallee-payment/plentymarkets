@@ -65,9 +65,12 @@ class WalleeWebhookListenerRegistryBuilder
 
     public function build(): WebhookListenerRegistry
     {
-        $registry = new WebhookListenerRegistry();
+        // pluginApp(), not new, throughout this method — Plenty's plugin validator
+        // forbids direct object construction outside the sandboxed resources/lib/*.php
+        // scripts.
+        $registry = pluginApp(WebhookListenerRegistry::class);
 
-        $transactionListener = new WalleeTransactionWebhookListener($this->transactionService, $this->paymentHelper);
+        $transactionListener = pluginApp(WalleeTransactionWebhookListener::class, [$this->transactionService, $this->paymentHelper]);
         foreach ([
             TransactionState::AUTHORIZED,
             TransactionState::DECLINE,
@@ -79,7 +82,7 @@ class WalleeWebhookListenerRegistryBuilder
             $registry->addListener(WebhookListenerEnum::TRANSACTION, $state->value, $transactionListener);
         }
 
-        $invoiceListener = new WalleeTransactionInvoiceWebhookListener($this->invoiceService, $this->transactionService, $this->paymentHelper);
+        $invoiceListener = pluginApp(WalleeTransactionInvoiceWebhookListener::class, [$this->invoiceService, $this->transactionService, $this->paymentHelper]);
         foreach ([
             InvoiceState::NOT_APPLICABLE,
             InvoiceState::PAID,
@@ -88,7 +91,7 @@ class WalleeWebhookListenerRegistryBuilder
             $registry->addListener(WebhookListenerEnum::TRANSACTION_INVOICE, $state->value, $invoiceListener);
         }
 
-        $refundListener = new WalleeRefundWebhookListener($this->refundService, $this->paymentHelper);
+        $refundListener = pluginApp(WalleeRefundWebhookListener::class, [$this->refundService, $this->paymentHelper]);
         foreach ([
             RefundState::SUCCESSFUL,
             RefundState::FAILED,

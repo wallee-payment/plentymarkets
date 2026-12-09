@@ -35,6 +35,8 @@ class WalleeRefundWebhookListener implements WebhookListenerInterface
 
     public function getCommand(WebhookContext $context): WebhookCommandInterface
     {
-        return new WalleeRefundWebhookCommand($this->refundService, $this->paymentHelper, $context->spaceId, $context->entityId);
+        // pluginApp(), not new — Plenty's plugin validator forbids direct object
+        // construction outside the sandboxed resources/lib/*.php scripts.
+        return pluginApp(WalleeRefundWebhookCommand::class, [$this->refundService, $this->paymentHelper, $context->spaceId, $context->entityId]);
     }
 }

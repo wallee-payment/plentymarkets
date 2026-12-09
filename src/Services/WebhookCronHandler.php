@@ -62,7 +62,9 @@ class WebhookCronHandler extends CronHandler
     ) {
         $this->paymentService = $paymentService;
         $this->webhookRepository = $webhookRepository;
-        $this->webhookProcessor = new WebhookProcessor($registryBuilder->build(), $stateValidator, $lifecycleHandler, $stateFetcher, $pluginCoreLogger);
+        // pluginApp(), not new — Plenty's plugin validator forbids direct object
+        // construction outside the sandboxed resources/lib/*.php scripts.
+        $this->webhookProcessor = pluginApp(WebhookProcessor::class, [$registryBuilder->build(), $stateValidator, $lifecycleHandler, $stateFetcher, $pluginCoreLogger]);
     }
 
     public function handle()
