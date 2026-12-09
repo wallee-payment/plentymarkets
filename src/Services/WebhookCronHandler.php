@@ -31,17 +31,43 @@ class WebhookCronHandler extends CronHandler
 
     /**
      *
-     * @var WebhookProcessor
+     * @var WalleeWebhookListenerRegistryBuilder
      */
-    private $webhookProcessor;
+    private $registryBuilder;
+
+    /**
+     *
+     * @var StateValidator
+     */
+    private $stateValidator;
+
+    /**
+     *
+     * @var WebhookLifecycleHandler
+     */
+    private $lifecycleHandler;
+
+    /**
+     *
+     * @var StateFetcherInterface
+     */
+    private $stateFetcher;
+
+    /**
+     *
+     * @var PluginCoreLoggerInterface
+     */
+    private $pluginCoreLogger;
 
     /**
      * PaymentController constructor.
      *
-     * WebhookProcessor is assembled here, not injected directly, because its
-     * WebhookListenerRegistry has to be built with real listeners first (see
-     * WalleeWebhookListenerRegistryBuilder) — there is nothing to bind()
-     * it to, since plugin-core ships no default implementation of its own.
+     * WebhookProcessor is deliberately NOT built here — see handle() — so that a
+     * construction failure (e.g. a DI resolution problem in one of its dependencies)
+     * is caught and logged through this plugin's own logger, rather than however Plenty's
+     * cron scheduler happens to handle an exception thrown while resolving this class's
+     * constructor arguments, which may never surface anywhere this plugin's log viewer
+     * shows.
      *
      * @param PaymentService $paymentService
      * @param WebhookRepositoryContract $webhookRepository
@@ -62,9 +88,11 @@ class WebhookCronHandler extends CronHandler
     ) {
         $this->paymentService = $paymentService;
         $this->webhookRepository = $webhookRepository;
-        // pluginApp(), not new — Plenty's plugin validator forbids direct object
-        // construction outside the sandboxed resources/lib/*.php scripts.
-        $this->webhookProcessor = pluginApp(WebhookProcessor::class, [$registryBuilder->build(), $stateValidator, $lifecycleHandler, $stateFetcher, $pluginCoreLogger]);
+        $this->registryBuilder = $registryBuilder;
+        $this->stateValidator = $stateValidator;
+        $this->lifecycleHandler = $lifecycleHandler;
+        $this->stateFetcher = $stateFetcher;
+        $this->pluginCoreLogger = $pluginCoreLogger;
     }
 
     public function handle()
@@ -73,10 +101,30 @@ class WebhookCronHandler extends CronHandler
         // This is a no-op if the listeners already exist, so it is safe to call on every cron run.
         try {
             $this->paymentService->createWebhook();
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             $this->getLogger(__METHOD__)->error('Wallee::CronWebhookEnsureFailed', [
                 'message' => $e->getMessage(),
             ]);
+        }
+
+        try {
+            // pluginApp(), not new — Plenty's plugin validator forbids direct object
+            // construction outside the sandboxed resources/lib/*.php scripts.
+            $webhookProcessor = pluginApp(WebhookProcessor::class, [
+                'listenerRegistry' => $this->registryBuilder->build(),
+                'stateValidator' => $this->stateValidator,
+                'lifecycleHandler' => $this->lifecycleHandler,
+                'stateFetcher' => $this->stateFetcher,
+                'logger' => $this->pluginCoreLogger,
+            ]);
+        } catch (\Throwable $e) {
+            $this->getLogger(__METHOD__)->error('Wallee::WebhookProcessorConstructionFailed', [
+                'message' => $e->getMessage(),
+                'exceptionClass' => get_class($e),
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
+            ]);
+            return;
         }
 
         $twoDaysAgo = time() - (2 * 24 * 60 * 60);
@@ -114,15 +162,24 @@ class WebhookCronHandler extends CronHandler
                     ],
                 );
 
-                $this->webhookProcessor->process($this->buildRequest($technicalName, $webhook->entityId, $webhook->spaceId));
+                $webhookProcessor->process($this->buildRequest($technicalName, $webhook->entityId, $webhook->spaceId));
 
                 // process() returns normally for every outcome that doesn't need a retry
                 // (processed, a stale/impossible transition ignored, an already-up-to-date
                 // duplicate) and only throws for a genuine failure — matching the old
                 // per-branch "return true unless something threw" contract this replaces.
                 $this->webhookRepository->deleteWebhook($webhook->id);
-            } catch (\Exception $e) {
-                $this->getLogger(__METHOD__)->error('The webhook processing failed.', $e);
+            } catch (\Throwable $e) {
+                $this->getLogger(__METHOD__)->error('Wallee::WebhookProcessingFailed', [
+                    'webhookId' => $webhook->id,
+                    'listenerEntityTechnicalName' => $webhook->listenerEntityTechnicalName,
+                    'entityId' => $webhook->entityId,
+                    'spaceId' => $webhook->spaceId,
+                    'message' => $e->getMessage(),
+                    'exceptionClass' => get_class($e),
+                    'file' => $e->getFile(),
+                    'line' => $e->getLine(),
+                ]);
             }
         }
     }

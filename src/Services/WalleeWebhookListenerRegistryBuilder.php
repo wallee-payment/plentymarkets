@@ -70,7 +70,10 @@ class WalleeWebhookListenerRegistryBuilder
         // scripts.
         $registry = pluginApp(WebhookListenerRegistry::class);
 
-        $transactionListener = pluginApp(WalleeTransactionWebhookListener::class, [$this->transactionService, $this->paymentHelper]);
+        $transactionListener = pluginApp(WalleeTransactionWebhookListener::class, [
+            'transactionService' => $this->transactionService,
+            'paymentHelper' => $this->paymentHelper,
+        ]);
         foreach ([
             TransactionState::AUTHORIZED,
             TransactionState::DECLINE,
@@ -82,7 +85,11 @@ class WalleeWebhookListenerRegistryBuilder
             $registry->addListener(WebhookListenerEnum::TRANSACTION, $state->value, $transactionListener);
         }
 
-        $invoiceListener = pluginApp(WalleeTransactionInvoiceWebhookListener::class, [$this->invoiceService, $this->transactionService, $this->paymentHelper]);
+        $invoiceListener = pluginApp(WalleeTransactionInvoiceWebhookListener::class, [
+            'invoiceService' => $this->invoiceService,
+            'transactionService' => $this->transactionService,
+            'paymentHelper' => $this->paymentHelper,
+        ]);
         foreach ([
             InvoiceState::NOT_APPLICABLE,
             InvoiceState::PAID,
@@ -91,7 +98,10 @@ class WalleeWebhookListenerRegistryBuilder
             $registry->addListener(WebhookListenerEnum::TRANSACTION_INVOICE, $state->value, $invoiceListener);
         }
 
-        $refundListener = pluginApp(WalleeRefundWebhookListener::class, [$this->refundService, $this->paymentHelper]);
+        $refundListener = pluginApp(WalleeRefundWebhookListener::class, [
+            'refundService' => $this->refundService,
+            'paymentHelper' => $this->paymentHelper,
+        ]);
         foreach ([
             RefundState::SUCCESSFUL,
             RefundState::FAILED,

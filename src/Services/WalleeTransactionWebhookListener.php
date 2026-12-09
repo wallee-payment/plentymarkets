@@ -37,6 +37,11 @@ class WalleeTransactionWebhookListener implements WebhookListenerInterface
     {
         // pluginApp(), not new — Plenty's plugin validator forbids direct object
         // construction outside the sandboxed resources/lib/*.php scripts.
-        return pluginApp(WalleeTransactionWebhookCommand::class, [$this->transactionService, $this->paymentHelper, $context->spaceId, $context->entityId]);
+        return pluginApp(WalleeTransactionWebhookCommand::class, [
+            'transactionService' => $this->transactionService,
+            'paymentHelper' => $this->paymentHelper,
+            'spaceId' => $context->spaceId,
+            'entityId' => $context->entityId,
+        ]);
     }
 }

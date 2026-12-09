@@ -37,6 +37,11 @@ class WalleeRefundWebhookListener implements WebhookListenerInterface
     {
         // pluginApp(), not new — Plenty's plugin validator forbids direct object
         // construction outside the sandboxed resources/lib/*.php scripts.
-        return pluginApp(WalleeRefundWebhookCommand::class, [$this->refundService, $this->paymentHelper, $context->spaceId, $context->entityId]);
+        return pluginApp(WalleeRefundWebhookCommand::class, [
+            'refundService' => $this->refundService,
+            'paymentHelper' => $this->paymentHelper,
+            'spaceId' => $context->spaceId,
+            'entityId' => $context->entityId,
+        ]);
     }
 }
