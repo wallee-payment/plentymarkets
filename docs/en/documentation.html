@@ -406,23 +406,44 @@ this interval.</p>
 </div><div class="paragraph">
 <p>In order to do so please follow the steps below in the backend of your PlentyONE store:</p>
 </div><div class="paragraph">
-<p>First you have to create an <strong>Event procedure</strong> for a status change. This can be done under System settings &gt; Orders &gt; Events:</p>
+<p>First you have to create a <strong>flow</strong> for an order status change. This can be done under Automation &gt; Flow Studio:</p>
 </div><div class="olist arabic">
 <ol class="arabic">
 <li>
-<p>There you can create an event using the + button, give it a name and select the status change that should trigger the action (in our example below <code>[11.1] Credit note disbursed</code>).</p>
+<p>Create a new flow, give it a name, and choose an <strong>Event-based</strong> trigger.</p>
 </li>
 <li>
-<p>Within this event, you should then create a procedure and select the action under the folder <strong>Plugins</strong> where you should find an action called <code>Refund of the wallee payment</code>.</p>
+<p>For the trigger selection choose <code>Order status changed</code>, with <code>Order</code> as the main object, and select the order status that should trigger the refund (in our example below <code>Credit note disbursed</code>).</p>
 </li>
 <li>
-<p>Store the configuration using the save button.</p>
+<p>Add an action to the flow from the folder <strong>Plugin (Legacy)</strong> &gt; <strong>Plentywallee</strong>, where you should find an action called <code>Refund the wallee payment</code>.</p>
+</li>
+<li>
+<p>Activate the flow and save it.</p>
 </li>
 </ol>
-</div><div class="imageblock">
-<div class="content">
-<img src="resource/plentyMarkets-refund-event-procedure.png" alt="plentyMarkets refund event procedure"/>
-</div>
+</div><div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<div class="title">Note</div>
+</td>
+<td class="content">
+The classic <strong>Event procedure</strong> setup (System settings &gt; Orders &gt; Events) reached end-of-life on 1 October 2026 and no longer executes any configured procedures - refunds must be configured via Flow Studio as described above.
+</td>
+</tr>
+</table>
+</div><div class="admonitionblock tip">
+<table>
+<tr>
+<td class="icon">
+<div class="title">Tip</div>
+</td>
+<td class="content">
+A ready-made flow template (<code>wallee-refund-flow.tpl</code>, in this plugin&#8217;s <code>src/documentation/templates/</code> folder) already contains the trigger and action above - import it via Automation &gt; Flow Studio &gt; Import to skip the manual setup.
+</td>
+</tr>
+</table>
 </div><div class="paragraph">
 <p>Once this is done, you can either create a return or a credit note for your orders following the below steps:</p>
 </div><div class="olist arabic">
