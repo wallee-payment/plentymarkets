@@ -144,9 +144,22 @@ class WebhookCronHandler extends CronHandler
                 ]);
                 $transitionPath = $transitionResult['transitionPath'] ?? null;
 
+                if ($transitionPath === null && $lastProcessedState === null) {
+                    // No prior recorded state for this entity at all - expected for every
+                    // transaction that already existed before WebhookEntityState persistence
+                    // went live (D32/D41), since it has no history for anything older than
+                    // that. plugin-core's StateValidator only accepts a true "initial" state
+                    // (e.g. CREATE) when there's no baseline, which would otherwise drop the
+                    // webhook here without ever calling PaymentHelper - silently leaving the
+                    // order unpaid. Treat the current remote state as the bootstrap point
+                    // instead, matching the pre-Phase-5 behavior of always applying whatever
+                    // the gateway currently reports.
+                    $transitionPath = [$remoteState];
+                }
+
                 if ($transitionPath === null) {
-                    // Impossible/stale transition (e.g. backward, or an unrecognized state) -
-                    // nothing to apply and retrying won't change that.
+                    // Genuinely impossible/backward transition with a real prior state on
+                    // record - nothing to apply and retrying won't change that.
                     $this->getLogger(__METHOD__)->error('Wallee::ImpossibleWebhookTransition', [
                         'webhookId' => $webhook->id,
                         'listenerEntityTechnicalName' => $technicalName,
