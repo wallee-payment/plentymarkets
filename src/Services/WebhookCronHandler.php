@@ -30,73 +30,40 @@ class WebhookCronHandler extends CronHandler
     private $webhookRepository;
 
     /**
-     *
-     * @var WalleeWebhookListenerRegistryBuilder
-     */
-    private $registryBuilder;
-
-    /**
-     *
-     * @var StateValidator
-     */
-    private $stateValidator;
-
-    /**
-     *
-     * @var WebhookLifecycleHandler
-     */
-    private $lifecycleHandler;
-
-    /**
-     *
-     * @var StateFetcherInterface
-     */
-    private $stateFetcher;
-
-    /**
-     *
-     * @var PluginCoreLoggerInterface
-     */
-    private $pluginCoreLogger;
-
-    /**
      * PaymentController constructor.
      *
-     * WebhookProcessor is deliberately NOT built here — see handle() — so that a
-     * construction failure (e.g. a DI resolution problem in one of its dependencies)
-     * is caught and logged through this plugin's own logger, rather than however Plenty's
-     * cron scheduler happens to handle an exception thrown while resolving this class's
-     * constructor arguments, which may never surface anywhere this plugin's log viewer
-     * shows.
+     * Deliberately identical to this class's pre-migration signature (just
+     * PaymentService + WebhookRepositoryContract) — both are already proven to resolve
+     * fine, since this exact constructor worked before any plugin-core involvement.
+     * Every plugin-core-related dependency (the registry builder, StateValidator,
+     * WebhookLifecycleHandler, StateFetcherInterface, the plugin-core logger, and
+     * WebhookProcessor itself) is instead resolved lazily inside handle()'s own
+     * try/catch, further down. Resolving any of them here, as constructor
+     * dependencies, would put their resolution under Plenty's own cron-invocation
+     * exception handling instead of this plugin's — and a real deployment showed
+     * exactly that failure mode: a cron that produces absolutely no log output at
+     * all, not even Plenty's own framework-level "cron finished" bookkeeping message
+     * that every other registered cron produces, strongly suggesting construction
+     * itself was failing before handle() ever started.
      *
      * @param PaymentService $paymentService
      * @param WebhookRepositoryContract $webhookRepository
-     * @param WalleeWebhookListenerRegistryBuilder $registryBuilder
-     * @param StateValidator $stateValidator
-     * @param WebhookLifecycleHandler $lifecycleHandler
-     * @param StateFetcherInterface $stateFetcher
-     * @param PluginCoreLoggerInterface $pluginCoreLogger
      */
     public function __construct(
         PaymentService $paymentService,
-        WebhookRepositoryContract $webhookRepository,
-        WalleeWebhookListenerRegistryBuilder $registryBuilder,
-        StateValidator $stateValidator,
-        WebhookLifecycleHandler $lifecycleHandler,
-        StateFetcherInterface $stateFetcher,
-        PluginCoreLoggerInterface $pluginCoreLogger
+        WebhookRepositoryContract $webhookRepository
     ) {
         $this->paymentService = $paymentService;
         $this->webhookRepository = $webhookRepository;
-        $this->registryBuilder = $registryBuilder;
-        $this->stateValidator = $stateValidator;
-        $this->lifecycleHandler = $lifecycleHandler;
-        $this->stateFetcher = $stateFetcher;
-        $this->pluginCoreLogger = $pluginCoreLogger;
     }
 
     public function handle()
     {
+        // Absolute first thing this method does, before anything that could possibly
+        // fail: a definitive signal that handle() was actually invoked at all. If this
+        // doesn't appear, the problem is in registration/scheduling, not in this method.
+        $this->getLogger(__METHOD__)->error('Wallee::WebhookCronHandlerStarted', []);
+
         // Ensure the Wallee-side webhook listeners exist. We cannot do it when saving the configuration, so this is the next best place.
         // This is a no-op if the listeners already exist, so it is safe to call on every cron run.
         try {
@@ -109,13 +76,21 @@ class WebhookCronHandler extends CronHandler
 
         try {
             // pluginApp(), not new — Plenty's plugin validator forbids direct object
-            // construction outside the sandboxed resources/lib/*.php scripts.
+            // construction outside the sandboxed resources/lib/*.php scripts. Every
+            // dependency WebhookProcessor needs is resolved right here, inside this
+            // try/catch, rather than via the constructor — see its docblock above.
+            $registryBuilder = pluginApp(WalleeWebhookListenerRegistryBuilder::class);
+            $stateValidator = pluginApp(StateValidator::class);
+            $lifecycleHandler = pluginApp(WebhookLifecycleHandler::class);
+            $stateFetcher = pluginApp(StateFetcherInterface::class);
+            $pluginCoreLogger = pluginApp(PluginCoreLoggerInterface::class);
+
             $webhookProcessor = pluginApp(WebhookProcessor::class, [
-                'listenerRegistry' => $this->registryBuilder->build(),
-                'stateValidator' => $this->stateValidator,
-                'lifecycleHandler' => $this->lifecycleHandler,
-                'stateFetcher' => $this->stateFetcher,
-                'logger' => $this->pluginCoreLogger,
+                'listenerRegistry' => $registryBuilder->build(),
+                'stateValidator' => $stateValidator,
+                'lifecycleHandler' => $lifecycleHandler,
+                'stateFetcher' => $stateFetcher,
+                'logger' => $pluginCoreLogger,
             ]);
         } catch (\Throwable $e) {
             $this->getLogger(__METHOD__)->error('Wallee::WebhookProcessorConstructionFailed', [
