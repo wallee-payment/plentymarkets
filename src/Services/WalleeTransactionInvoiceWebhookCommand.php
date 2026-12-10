@@ -3,10 +3,10 @@ namespace Wallee\Services;
 
 use Wallee\Helper\PaymentHelper;
 use Wallee\Helper\WalleePluginCoreArrayConverter;
-use WhitelabelMachineName\PluginCore\Transaction\Invoice\InvoiceService;
-use WhitelabelMachineName\PluginCore\Transaction\Invoice\State as InvoiceState;
-use WhitelabelMachineName\PluginCore\Transaction\TransactionService;
-use WhitelabelMachineName\PluginCore\Webhook\Command\WebhookCommandInterface;
+use Wallee\PluginCore\Transaction\Invoice\InvoiceService;
+use Wallee\PluginCore\Transaction\Invoice\State as InvoiceState;
+use Wallee\PluginCore\Transaction\TransactionService;
+use Wallee\PluginCore\Webhook\Command\WebhookCommandInterface;
 
 /**
  * Re-fetches the transaction invoice and applies PaymentHelper::updateInvoice() — the same

@@ -2,7 +2,7 @@
 namespace Wallee\Helper;
 
 use Plenty\Modules\Frontend\Session\Storage\Contracts\FrontendSessionStorageFactoryContract;
-use WhitelabelMachineName\PluginCore\Transaction\TransactionPersistenceInterface;
+use Wallee\PluginCore\Transaction\TransactionPersistenceInterface;
 
 /**
  * Persists a newly created transaction's ID to the frontend session, under the same

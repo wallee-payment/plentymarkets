@@ -2,10 +2,10 @@
 namespace Wallee\Services;
 
 use Wallee\Helper\PaymentHelper;
-use WhitelabelMachineName\PluginCore\Refund\RefundService;
-use WhitelabelMachineName\PluginCore\Webhook\Command\WebhookCommandInterface;
-use WhitelabelMachineName\PluginCore\Webhook\Listener\WebhookListenerInterface;
-use WhitelabelMachineName\PluginCore\Webhook\WebhookContext;
+use Wallee\PluginCore\Refund\RefundService;
+use Wallee\PluginCore\Webhook\Command\WebhookCommandInterface;
+use Wallee\PluginCore\Webhook\Listener\WebhookListenerInterface;
+use Wallee\PluginCore\Webhook\WebhookContext;
 
 class WalleeRefundWebhookListener implements WebhookListenerInterface
 {

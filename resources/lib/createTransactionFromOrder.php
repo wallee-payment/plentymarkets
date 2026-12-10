@@ -1,16 +1,16 @@
 <?php
-use WhitelabelMachineName\PluginCore\Customer\CompanyDetails;
-use WhitelabelMachineName\PluginCore\Customer\Gender;
-use WhitelabelMachineName\PluginCore\Customer\PersonalDetails;
-use WhitelabelMachineName\PluginCore\Address\Address;
-use WhitelabelMachineName\PluginCore\LineItem\LineItem;
-use WhitelabelMachineName\PluginCore\LineItem\LineItemAttribute;
-use WhitelabelMachineName\PluginCore\LineItem\LineItemAttributeCollection;
-use WhitelabelMachineName\PluginCore\LineItem\LineItemCollection;
-use WhitelabelMachineName\PluginCore\Tax\Tax;
-use WhitelabelMachineName\PluginCore\Transaction\CustomersPresence;
-use WhitelabelMachineName\PluginCore\Transaction\TransactionContext;
-use WhitelabelMachineName\PluginCore\SharedKernel\Url;
+use Wallee\PluginCore\Customer\CompanyDetails;
+use Wallee\PluginCore\Customer\Gender;
+use Wallee\PluginCore\Customer\PersonalDetails;
+use Wallee\PluginCore\Address\Address;
+use Wallee\PluginCore\LineItem\LineItem;
+use Wallee\PluginCore\LineItem\LineItemAttribute;
+use Wallee\PluginCore\LineItem\LineItemAttributeCollection;
+use Wallee\PluginCore\LineItem\LineItemCollection;
+use Wallee\PluginCore\Tax\Tax;
+use Wallee\PluginCore\Transaction\CustomersPresence;
+use Wallee\PluginCore\Transaction\TransactionContext;
+use Wallee\PluginCore\SharedKernel\Url;
 use Wallee\Helper\OrderItemSkuHelper;
 
 require_once __DIR__ . '/WalleePluginCoreBootstrap.php';
