@@ -267,6 +267,17 @@ class PaymentHelper
         $state = $this->mapTransactionState($transaction['state']);
         $mopId = isset($transaction['metaData']['plentyPaymentMethodId']) ? (int) $transaction['metaData']['plentyPaymentMethodId'] : null;
 
+        // error(), not debug/info - confirms whether metaData.plentyPaymentMethodId is
+        // actually present on the transaction by the time the webhook fires, which the
+        // mopId-correction in markPaymentsCaptured() depends on entirely.
+        $this->getLogger(__METHOD__)->error('Wallee::UpdatePlentyPaymentMopId', [
+            'transactionId' => $transaction['id'],
+            'metaData' => $transaction['metaData'] ?? null,
+            'resolvedMopId' => $mopId,
+            'paymentCount' => count($payments),
+            'paymentCurrentMopIds' => array_map(fn($p) => $p->mopId, $payments),
+        ]);
+
         $this->markPaymentsCaptured($state, $payments, $mopId);
 
         return true;
