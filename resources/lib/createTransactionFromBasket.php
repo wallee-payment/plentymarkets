@@ -98,7 +98,7 @@ function walleeBuildCompanyDetails(array $source): ?CompanyDetails
 function walleeResolveAllowedPaymentMethodConfigurations($gatewayBasePath, $apiUserId, $apiUserKey, $spaceId, int $paymentMethodId): array
 {
     $paymentMethodService = WalleePluginCoreBootstrap::createPaymentMethodService($gatewayBasePath, $apiUserId, $apiUserKey, $spaceId);
-    $activeConfigurations = $paymentMethodService->getPaymentMethods($spaceId, 'ACTIVE', $paymentMethodId);
+    $activeConfigurations = $paymentMethodService->getPaymentMethods($spaceId, 'ACTIVE');
 
     $allowed = [];
     foreach ($activeConfigurations as $configuration) {
