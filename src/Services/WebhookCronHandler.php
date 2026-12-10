@@ -4,13 +4,7 @@ namespace Wallee\Services;
 use Plenty\Modules\Cron\Contracts\CronHandler;
 use Plenty\Plugin\Log\Loggable;
 use Wallee\Contracts\WebhookRepositoryContract;
-use Wallee\PluginCore\Http\Request;
-use Wallee\PluginCore\Log\LoggerInterface as PluginCoreLoggerInterface;
-use Wallee\PluginCore\Webhook\Enum\WebhookListener as WebhookListenerEnum;
-use Wallee\PluginCore\Webhook\StateFetcherInterface;
-use Wallee\PluginCore\Webhook\StateValidator;
-use Wallee\PluginCore\Webhook\WebhookLifecycleHandler;
-use Wallee\PluginCore\Webhook\WebhookProcessor;
+use Wallee\Helper\PaymentHelper;
 
 class WebhookCronHandler extends CronHandler
 {
@@ -19,9 +13,21 @@ class WebhookCronHandler extends CronHandler
 
     /**
      *
+     * @var PaymentHelper
+     */
+    private $paymentHelper;
+
+    /**
+     *
      * @var PaymentService
      */
     private $paymentService;
+
+    /**
+     *
+     * @var WalleeSdkService
+     */
+    private $sdkService;
 
     /**
      *
@@ -32,36 +38,34 @@ class WebhookCronHandler extends CronHandler
     /**
      * PaymentController constructor.
      *
-     * Deliberately identical to this class's pre-migration signature (just
-     * PaymentService + WebhookRepositoryContract) — both are already proven to resolve
-     * fine, since this exact constructor worked before any plugin-core involvement.
-     * Every plugin-core-related dependency (the registry builder, StateValidator,
-     * WebhookLifecycleHandler, StateFetcherInterface, the plugin-core logger, and
-     * WebhookProcessor itself) is instead resolved lazily inside handle()'s own
-     * try/catch, further down. Resolving any of them here, as constructor
-     * dependencies, would put their resolution under Plenty's own cron-invocation
-     * exception handling instead of this plugin's — and a real deployment showed
-     * exactly that failure mode: a cron that produces absolutely no log output at
-     * all, not even Plenty's own framework-level "cron finished" bookkeeping message
-     * that every other registered cron produces, strongly suggesting construction
-     * itself was failing before handle() ever started.
+     * Every dependency here is a plain Plenty-native or this-plugin-own class — none of
+     * them construct a plugin-core object in their own constructor. That's deliberate:
+     * plugin-core (a plugin.json "dependencies" package) is only visible to sandboxed
+     * resources/lib/*.php scripts, never to this plugin's own DI container — confirmed
+     * both by a real deploy failure ("Target class [...PluginCore\Transaction\
+     * TransactionService] does not exist") and by cross-checking a real sibling plugin
+     * that references its own vendored SDK exclusively from resources/lib/*.php,
+     * never from src/*.php. See the migration spec's D39-D41 for the full investigation.
      *
+     * @param PaymentHelper $paymentHelper
      * @param PaymentService $paymentService
+     * @param WalleeSdkService $sdkService
      * @param WebhookRepositoryContract $webhookRepository
      */
     public function __construct(
+        PaymentHelper $paymentHelper,
         PaymentService $paymentService,
+        WalleeSdkService $sdkService,
         WebhookRepositoryContract $webhookRepository
     ) {
+        $this->paymentHelper = $paymentHelper;
         $this->paymentService = $paymentService;
+        $this->sdkService = $sdkService;
         $this->webhookRepository = $webhookRepository;
     }
 
     public function handle()
     {
-        // Absolute first thing this method does, before anything that could possibly
-        // fail: a definitive signal that handle() was actually invoked at all. If this
-        // doesn't appear, the problem is in registration/scheduling, not in this method.
         $this->getLogger(__METHOD__)->error('Wallee::WebhookCronHandlerStarted', []);
 
         // Ensure the Wallee-side webhook listeners exist. We cannot do it when saving the configuration, so this is the next best place.
@@ -72,34 +76,6 @@ class WebhookCronHandler extends CronHandler
             $this->getLogger(__METHOD__)->error('Wallee::CronWebhookEnsureFailed', [
                 'message' => $e->getMessage(),
             ]);
-        }
-
-        try {
-            // pluginApp(), not new — Plenty's plugin validator forbids direct object
-            // construction outside the sandboxed resources/lib/*.php scripts. Every
-            // dependency WebhookProcessor needs is resolved right here, inside this
-            // try/catch, rather than via the constructor — see its docblock above.
-            $registryBuilder = pluginApp(WalleeWebhookListenerRegistryBuilder::class);
-            $stateValidator = pluginApp(StateValidator::class);
-            $lifecycleHandler = pluginApp(WebhookLifecycleHandler::class);
-            $stateFetcher = pluginApp(StateFetcherInterface::class);
-            $pluginCoreLogger = pluginApp(PluginCoreLoggerInterface::class);
-
-            $webhookProcessor = pluginApp(WebhookProcessor::class, [
-                'listenerRegistry' => $registryBuilder->build(),
-                'stateValidator' => $stateValidator,
-                'lifecycleHandler' => $lifecycleHandler,
-                'stateFetcher' => $stateFetcher,
-                'logger' => $pluginCoreLogger,
-            ]);
-        } catch (\Throwable $e) {
-            $this->getLogger(__METHOD__)->error('Wallee::WebhookProcessorConstructionFailed', [
-                'message' => $e->getMessage(),
-                'exceptionClass' => get_class($e),
-                'file' => $e->getFile(),
-                'line' => $e->getLine(),
-            ]);
-            return;
         }
 
         $twoDaysAgo = time() - (2 * 24 * 60 * 60);
@@ -150,18 +126,72 @@ class WebhookCronHandler extends CronHandler
                     ],
                 );
 
-                $webhookProcessor->process($this->buildRequest($technicalName, $webhook->entityId, $webhook->spaceId));
+                // Re-fetch the authoritative current state from the gateway (via a sandboxed
+                // lib script - see fetchEntity()) rather than trusting the queued payload.
+                $entityArray = $this->fetchEntity($technicalName, $webhook->entityId, $webhook->spaceId);
+                $remoteState = $entityArray['state'];
 
-                $this->getLogger(__METHOD__)->error('Wallee::WebhookProcessedSuccessfully', [
-                    'webhookId' => $webhook->id,
-                    'entityId' => $webhook->entityId,
+                $lastProcessedState = $this->webhookRepository->getLastProcessedState($technicalName, $webhook->entityId);
+
+                // getTransitionPath() itself needs plugin-core's WebhookListener enum and
+                // StateValidator, so it also has to run inside the sandbox - a second,
+                // tiny lib-script call, not foldable into fetchEntity() above since the
+                // gateway fetch and the transition computation are independent concerns.
+                $transitionResult = $this->sdkService->call('getWebhookTransitionPath', [
+                    'listenerEntityTechnicalName' => $technicalName,
+                    'lastProcessedState' => $lastProcessedState,
+                    'remoteState' => $remoteState,
                 ]);
+                $transitionPath = $transitionResult['transitionPath'] ?? null;
 
-                // process() returns normally for every outcome that doesn't need a retry
-                // (processed, a stale/impossible transition ignored, an already-up-to-date
-                // duplicate) and only throws for a genuine failure — matching the old
-                // per-branch "return true unless something threw" contract this replaces.
-                $this->webhookRepository->deleteWebhook($webhook->id);
+                if ($transitionPath === null) {
+                    // Impossible/stale transition (e.g. backward, or an unrecognized state) -
+                    // nothing to apply and retrying won't change that.
+                    $this->getLogger(__METHOD__)->error('Wallee::ImpossibleWebhookTransition', [
+                        'webhookId' => $webhook->id,
+                        'listenerEntityTechnicalName' => $technicalName,
+                        'entityId' => $webhook->entityId,
+                        'lastProcessedState' => $lastProcessedState,
+                        'remoteState' => $remoteState,
+                    ]);
+                    $this->webhookRepository->deleteWebhook($webhook->id);
+                    continue;
+                }
+
+                if (empty($transitionPath)) {
+                    // Already at the target state - a duplicate delivery.
+                    $this->getLogger(__METHOD__)->error('Wallee::DuplicateWebhookIgnored', [
+                        'webhookId' => $webhook->id,
+                        'listenerEntityTechnicalName' => $technicalName,
+                        'entityId' => $webhook->entityId,
+                        'state' => $remoteState,
+                    ]);
+                    $this->webhookRepository->deleteWebhook($webhook->id);
+                    continue;
+                }
+
+                // The three PaymentHelper update methods always act on the full current
+                // snapshot (not a specific intermediate state), so one call applies the
+                // whole transition path regardless of how many states it spans.
+                $result = $this->applyEntityUpdate($technicalName, $entityArray);
+
+                if ($result) {
+                    $this->webhookRepository->updateLastProcessedState($technicalName, $webhook->entityId, $webhook->spaceId, $remoteState);
+                    $this->getLogger(__METHOD__)->error('Wallee::WebhookProcessedSuccessfully', [
+                        'webhookId' => $webhook->id,
+                        'entityId' => $webhook->entityId,
+                        'transitionPath' => $transitionPath,
+                    ]);
+                    $this->webhookRepository->deleteWebhook($webhook->id);
+                } else {
+                    // Matches the pre-plugin-core behavior: a falsy PaymentHelper result
+                    // leaves the row queued for retry on the next tick.
+                    $this->getLogger(__METHOD__)->error('Wallee::WebhookUpdateReturnedFalse', [
+                        'webhookId' => $webhook->id,
+                        'listenerEntityTechnicalName' => $technicalName,
+                        'entityId' => $webhook->entityId,
+                    ]);
+                }
             } catch (\Throwable $e) {
                 $this->getLogger(__METHOD__)->error('Wallee::WebhookProcessingFailed', [
                     'webhookId' => $webhook->id,
@@ -178,35 +208,56 @@ class WebhookCronHandler extends CronHandler
     }
 
     /**
-     * Builds the synthetic request WebhookProcessor expects from a queued row. No
-     * x-signature header: the queue row never stored the original payload's signature
-     * (by design — see the migration spec's D12), so this always takes
-     * DefaultStateFetcher's unsigned path, re-fetching authoritative state from the
-     * gateway itself — the same thing the old per-branch getTransaction/
-     * getTransactionInvoice/getRefund calls already did.
+     * Fetches the current snapshot of the given entity via the matching sandboxed lib
+     * script - the same scripts getInvoiceDocument/getRefundDocument/etc. already use -
+     * returning it as a plain array (never a plugin-core object; those can't cross back
+     * out of the sandbox into this DI-bound class).
      *
      * @param string $technicalName
      * @param int $entityId
      * @param int $spaceId
-     * @return Request
+     * @return array
      */
-    private function buildRequest(string $technicalName, int $entityId, int $spaceId): Request
+    private function fetchEntity(string $technicalName, int $entityId, int $spaceId): array
     {
-        $body = [
-            'listenerEntityTechnicalName' => $technicalName,
-            'entityId' => $entityId,
-            'spaceId' => $spaceId,
-        ];
+        $method = match ($technicalName) {
+            'Transaction' => 'getTransaction',
+            'TransactionInvoice' => 'getTransactionInvoice',
+            'Refund' => 'getRefund',
+        };
 
-        return Request::create([], $body, json_encode($body));
+        return $this->sdkService->call($method, [
+            'id' => $entityId,
+            'spaceId' => $spaceId,
+        ]);
+    }
+
+    /**
+     * Applies the already-fetched entity snapshot via the matching pre-existing
+     * PaymentHelper method - the same dispatch the pre-plugin-core WebhookCronHandler used.
+     *
+     * @param string $technicalName
+     * @param array $entityArray
+     * @return mixed
+     */
+    private function applyEntityUpdate(string $technicalName, array $entityArray)
+    {
+        return match ($technicalName) {
+            'Transaction' => $this->paymentHelper->updatePlentyPayment($entityArray),
+            'TransactionInvoice' => $this->paymentHelper->updateInvoice($entityArray),
+            'Refund' => $this->paymentHelper->updateRefund($entityArray),
+        };
     }
 
     /**
      * Normalizes the queue row's stored technical name to the exact PascalCase form
-     * WebhookListenerEnum::fromTechnicalName() expects, returning null for anything this
-     * plugin doesn't register a listener for. Normalizes defensively rather than trusting
-     * the stored casing: every existing check on this value already lowercased before
-     * comparing, which only makes sense if the exact incoming casing was never relied on.
+     * plugin-core's WebhookListener enum uses ('Transaction', 'TransactionInvoice',
+     * 'Refund'), returning null for anything this plugin doesn't register a listener for.
+     * Hardcoded rather than read from the enum itself - Wallee\PluginCore\
+     * Webhook\Enum\WebhookListener can't be referenced from this DI-bound class (see the
+     * constructor's docblock) - these three strings are WebhookListener::TRANSACTION/
+     * TRANSACTION_INVOICE/REFUND ->getTechnicalName()'s fixed return values, confirmed
+     * directly against plugin-core's source.
      *
      * @param string $storedTechnicalName
      * @return string|null
@@ -214,9 +265,9 @@ class WebhookCronHandler extends CronHandler
     private function resolveTechnicalName(string $storedTechnicalName): ?string
     {
         return match (strtolower($storedTechnicalName)) {
-            'transaction' => WebhookListenerEnum::TRANSACTION->getTechnicalName(),
-            'transactioninvoice' => WebhookListenerEnum::TRANSACTION_INVOICE->getTechnicalName(),
-            'refund' => WebhookListenerEnum::REFUND->getTechnicalName(),
+            'transaction' => 'Transaction',
+            'transactioninvoice' => 'TransactionInvoice',
+            'refund' => 'Refund',
             default => null,
         };
     }

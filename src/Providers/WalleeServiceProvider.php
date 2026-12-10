@@ -62,20 +62,13 @@ class WalleeServiceProvider extends ServiceProvider
         $this->getApplication()->bind(WebhookRepositoryContract::class, WebhookRepository::class);
         $this->getApplication()->bind(RefundEventProcedure::class);
 
-        // plugin-core wiring: platform-specific ports, implemented by this plugin.
-        $this->getApplication()->bind(\Wallee\PluginCore\Settings\SettingsProviderInterface::class, \Wallee\Services\WalleeSettingsProvider::class);
-        $this->getApplication()->bind(\Wallee\PluginCore\Log\LoggerInterface::class, \Wallee\Services\WalleePluginCoreLogger::class);
-        $this->getApplication()->bind(\Wallee\PluginCore\Transaction\TransactionPersistenceInterface::class, \Wallee\Helper\WalleeTransactionPersistence::class);
-        $this->getApplication()->bind(\Wallee\PluginCore\Webhook\WebhookLifecycleHandler::class, \Wallee\Services\WalleeWebhookLifecycleHandler::class);
-
-        // plugin-core wiring: SDK-backed gateway ports, implemented by plugin-core itself.
-        $this->getApplication()->bind(\Wallee\PluginCore\Transaction\TransactionGatewayInterface::class, \Wallee\PluginCore\Sdk\WebServiceAPIV1\TransactionGateway::class);
-        $this->getApplication()->bind(\Wallee\PluginCore\Refund\RefundGatewayInterface::class, \Wallee\PluginCore\Sdk\WebServiceAPIV1\RefundGateway::class);
-        $this->getApplication()->bind(\Wallee\PluginCore\Document\DocumentGatewayInterface::class, \Wallee\PluginCore\Sdk\WebServiceAPIV1\DocumentGateway::class);
-        $this->getApplication()->bind(\Wallee\PluginCore\Transaction\Invoice\InvoiceGatewayInterface::class, \Wallee\PluginCore\Sdk\WebServiceAPIV1\InvoiceGateway::class);
-        $this->getApplication()->bind(\Wallee\PluginCore\Webhook\WebhookManagementGatewayInterface::class, \Wallee\PluginCore\Sdk\WebServiceAPIV1\WebhookManagementGateway::class);
-        $this->getApplication()->bind(\Wallee\PluginCore\Webhook\WebhookSignatureGatewayInterface::class, \Wallee\PluginCore\Sdk\WebServiceAPIV1\WebhookSignatureGateway::class);
-        $this->getApplication()->bind(\Wallee\PluginCore\Webhook\StateFetcherInterface::class, \Wallee\PluginCore\Webhook\DefaultStateFetcher::class);
+        // No plugin-core bindings here: plugin.json "dependencies" packages (plugin-core
+        // included) are only visible to sandboxed resources/lib/*.php scripts, never to
+        // this plugin's own DI container - confirmed by a real deploy failure ("Target
+        // class [...PluginCore\Transaction\TransactionService] does not exist") and by
+        // cross-checking a real sibling plugin, whose vendored SDK is
+        // referenced from resources/lib/*.php only, never from src/*.php. See the
+        // migration spec's D39-D41.
     }
 
     /**
