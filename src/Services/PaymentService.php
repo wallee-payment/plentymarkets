@@ -983,10 +983,12 @@ class PaymentService
      */
     public function refund($transactionId, Order $refundOrder, Order $order)
     {
-        $this->getLogger(__METHOD__)->debug('wallee:RefundOrder', [
+        // error(), not debug() - Plenty's log viewer only guarantees a message renders at
+        // error level; info/debug silently fail to display without a registered translation.
+        $this->getLogger(__METHOD__)->error('Wallee::RefundOrderStarted', [
             'transactionId' => $transactionId,
-            'refundOrder' => $refundOrder,
-            'order' => $order
+            'refundOrderId' => $refundOrder->id,
+            'orderId' => $order->id,
         ]);
         try {
             // createRefund.php now throws InvalidRefundException/RefundException on failure
@@ -997,6 +999,12 @@ class PaymentService
                 'order' => $order
             ]);
 
+            $this->getLogger(__METHOD__)->error('Wallee::RefundCreatedAtGateway', [
+                'transactionId' => $transactionId,
+                'refundOrderId' => $refundOrder->id,
+                'refund' => $refund,
+            ]);
+
             $payment = $this->paymentHelper->createRefundPlentyPayment($refund);
             $this->paymentHelper->assignPlentyPaymentToPlentyOrder($payment, $refundOrder->id);
 
@@ -1004,7 +1012,12 @@ class PaymentService
                 'statusId' => $this->getRefundSuccessfulStatus()
             ], $refundOrder->id);
         } catch (\Exception $e) {
-            $this->getLogger(__METHOD__)->error('The refund failed.', $e);
+            $this->getLogger(__METHOD__)->error('The refund failed.', [
+                'message' => $e->getMessage(),
+                'exceptionClass' => get_class($e),
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
+            ]);
 
             $this->orderRepository->updateOrder([
                 'statusId' => $this->getRefundFailedStatus()

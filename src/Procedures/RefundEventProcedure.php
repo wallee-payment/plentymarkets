@@ -53,16 +53,53 @@ class RefundEventProcedure
         /** @var Payment[] $payment */
         $payments = $paymentContract->getPaymentsByOrderId($orderId);
 
+        // error(), not debug/info - Plenty's log viewer only guarantees a message renders
+        // at error level; every log call below uses error() for the same reason, not
+        // because these are errors. This method otherwise has no logging at all, so a
+        // silent "no matching payment" skip is indistinguishable from "it worked".
+        $this->getLogger(__METHOD__)->error('Wallee::RefundProcedureStarted', [
+            'refundOrderId' => $refund->id,
+            'resolvedOrderId' => $orderId,
+            'paymentCount' => count($payments),
+        ]);
+
+        $triggered = false;
+
         /** @var Payment $payment */
         foreach ($payments as $payment) {
-            if ($paymentHelper->isWalleePaymentMopId($payment->mopId)) {
+            $isOwnMop = $paymentHelper->isWalleePaymentMopId($payment->mopId);
+            $this->getLogger(__METHOD__)->error('Wallee::RefundProcedurePaymentChecked', [
+                'paymentId' => $payment->id,
+                'mopId' => $payment->mopId,
+                'isOwnMop' => $isOwnMop,
+            ]);
+
+            if ($isOwnMop) {
                 $transactionId = (int) $paymentHelper->getPaymentPropertyValue($payment, PaymentProperty::TYPE_TRANSACTION_ID);
                 if ($transactionId > 0) {
+                    $this->getLogger(__METHOD__)->error('Wallee::RefundProcedureCallingRefund', [
+                        'paymentId' => $payment->id,
+                        'transactionId' => $transactionId,
+                        'orderId' => $orderId,
+                    ]);
                     // refund the payment
                     $order = $orderRepository->findOrderById($orderId);
                     $paymentService->refund($transactionId, $refund, $order);
+                    $triggered = true;
+                } else {
+                    $this->getLogger(__METHOD__)->error('Wallee::RefundProcedureNoTransactionId', [
+                        'paymentId' => $payment->id,
+                    ]);
                 }
             }
+        }
+
+        if (! $triggered) {
+            $this->getLogger(__METHOD__)->error('Wallee::RefundProcedureNoneTriggered', [
+                'refundOrderId' => $refund->id,
+                'resolvedOrderId' => $orderId,
+                'paymentCount' => count($payments),
+            ]);
         }
     }
 }

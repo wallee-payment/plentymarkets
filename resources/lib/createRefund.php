@@ -101,6 +101,14 @@ $context = new RefundContext(
     // Explicit, stable external ID (not the fallback uniqid() plugin-core would generate)
     // so a retried request is recognized by the gateway as the same refund.
     externalId: (string) $refundOrder['id'],
+    // walleeGetRefundReductions() only computes reductions for a subset of
+    // order item types (Variation, Coupon, Shipping, Payment Surcharge - see its own
+    // `default: break;`), so the reductions can legitimately sum to less than
+    // $refundAmount. Without this, RefundService::createRefund() throws a Consistency
+    // Error on any such gap instead of the graceful amount-only fallback this plugin
+    // relies on - confirmed by reading its validateRefund() directly, which only takes
+    // that fallback path when this flag is true.
+    allowAmountOnlyFallback: true,
 );
 
 $refundResult = $refundService->createRefund($spaceId, $context);
