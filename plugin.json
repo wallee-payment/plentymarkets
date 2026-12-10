@@ -40,7 +40,7 @@
 		"php": ">=8.2"
 	},
 	"dependencies": {
-		"wallee/plugin-core": "^0.1"
+		"wallee/plugin-core": "^0.1.14"
 	},
 	"runOnBuild": [
 		"Wallee\\Migrations\\CreatePaymentMethods",
