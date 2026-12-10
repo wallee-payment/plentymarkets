@@ -2,9 +2,9 @@
 namespace Wallee\Services;
 
 use Wallee\Contracts\WebhookRepositoryContract;
-use Wallee\PluginCore\Webhook\DefaultWebhookLifecycleHandler;
-use Wallee\PluginCore\Webhook\Enum\WebhookListener as WebhookListenerEnum;
-use Wallee\PluginCore\Webhook\WebhookContext;
+use WhitelabelMachineName\PluginCore\Webhook\DefaultWebhookLifecycleHandler;
+use WhitelabelMachineName\PluginCore\Webhook\Enum\WebhookListener as WebhookListenerEnum;
+use WhitelabelMachineName\PluginCore\Webhook\WebhookContext;
 
 /**
  * Persists WebhookProcessor's per-entity "last processed state" via WebhookRepository

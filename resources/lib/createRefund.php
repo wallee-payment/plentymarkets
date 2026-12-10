@@ -1,8 +1,8 @@
 <?php
-use Wallee\PluginCore\Refund\LineItem\RefundLineItem;
-use Wallee\PluginCore\Refund\LineItem\RefundLineItemCollection;
-use Wallee\PluginCore\Refund\RefundContext;
-use Wallee\PluginCore\Refund\Type;
+use WhitelabelMachineName\PluginCore\Refund\LineItem\RefundLineItem;
+use WhitelabelMachineName\PluginCore\Refund\LineItem\RefundLineItemCollection;
+use WhitelabelMachineName\PluginCore\Refund\RefundContext;
+use WhitelabelMachineName\PluginCore\Refund\Type;
 
 require_once __DIR__ . '/WalleePluginCoreBootstrap.php';
 

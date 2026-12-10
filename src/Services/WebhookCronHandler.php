@@ -4,13 +4,13 @@ namespace Wallee\Services;
 use Plenty\Modules\Cron\Contracts\CronHandler;
 use Plenty\Plugin\Log\Loggable;
 use Wallee\Contracts\WebhookRepositoryContract;
-use Wallee\PluginCore\Http\Request;
-use Wallee\PluginCore\Log\LoggerInterface as PluginCoreLoggerInterface;
-use Wallee\PluginCore\Webhook\Enum\WebhookListener as WebhookListenerEnum;
-use Wallee\PluginCore\Webhook\StateFetcherInterface;
-use Wallee\PluginCore\Webhook\StateValidator;
-use Wallee\PluginCore\Webhook\WebhookLifecycleHandler;
-use Wallee\PluginCore\Webhook\WebhookProcessor;
+use WhitelabelMachineName\PluginCore\Http\Request;
+use WhitelabelMachineName\PluginCore\Log\LoggerInterface as PluginCoreLoggerInterface;
+use WhitelabelMachineName\PluginCore\Webhook\Enum\WebhookListener as WebhookListenerEnum;
+use WhitelabelMachineName\PluginCore\Webhook\StateFetcherInterface;
+use WhitelabelMachineName\PluginCore\Webhook\StateValidator;
+use WhitelabelMachineName\PluginCore\Webhook\WebhookLifecycleHandler;
+use WhitelabelMachineName\PluginCore\Webhook\WebhookProcessor;
 
 class WebhookCronHandler extends CronHandler
 {

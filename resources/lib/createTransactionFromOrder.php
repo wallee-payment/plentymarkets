@@ -1,16 +1,16 @@
 <?php
-use Wallee\PluginCore\Customer\CompanyDetails;
-use Wallee\PluginCore\Customer\Gender;
-use Wallee\PluginCore\Customer\PersonalDetails;
-use Wallee\PluginCore\Address\Address;
-use Wallee\PluginCore\LineItem\LineItem;
-use Wallee\PluginCore\LineItem\LineItemAttribute;
-use Wallee\PluginCore\LineItem\LineItemAttributeCollection;
-use Wallee\PluginCore\LineItem\LineItemCollection;
-use Wallee\PluginCore\Tax\Tax;
-use Wallee\PluginCore\Transaction\CustomersPresence;
-use Wallee\PluginCore\Transaction\TransactionContext;
-use Wallee\PluginCore\SharedKernel\Url;
+use WhitelabelMachineName\PluginCore\Customer\CompanyDetails;
+use WhitelabelMachineName\PluginCore\Customer\Gender;
+use WhitelabelMachineName\PluginCore\Customer\PersonalDetails;
+use WhitelabelMachineName\PluginCore\Address\Address;
+use WhitelabelMachineName\PluginCore\LineItem\LineItem;
+use WhitelabelMachineName\PluginCore\LineItem\LineItemAttribute;
+use WhitelabelMachineName\PluginCore\LineItem\LineItemAttributeCollection;
+use WhitelabelMachineName\PluginCore\LineItem\LineItemCollection;
+use WhitelabelMachineName\PluginCore\Tax\Tax;
+use WhitelabelMachineName\PluginCore\Transaction\CustomersPresence;
+use WhitelabelMachineName\PluginCore\Transaction\TransactionContext;
+use WhitelabelMachineName\PluginCore\SharedKernel\Url;
 use Wallee\Helper\OrderItemSkuHelper;
 
 require_once __DIR__ . '/WalleePluginCoreBootstrap.php';
@@ -86,6 +86,17 @@ function walleeBuildCompanyDetails(array $source): ?CompanyDetails
     return new CompanyDetails(organizationName: $source['organisationName']);
 }
 
+/**
+ * Resolves allowedPaymentMethodConfigurations by fetching every ACTIVE payment method
+ * configuration and matching each one's underlying gateway payment-method TYPE
+ * (PaymentMethod->paymentMethodId — e.g. "Credit Card", "TWINT"; several configurations
+ * can share one) against $paymentMethodId — Plenty's own locally-assigned numeric id for
+ * this payment method (plugin.json's {{id}}, deliberately chosen to equal the gateway's
+ * own type id for it; see CreatePaymentMethods.php.mustache). This is NOT the
+ * configuration's own id — matching against ->id directly (an earlier, incorrect version
+ * of this function) always failed to match, silently producing an empty "no restriction"
+ * list and showing every payment method on the hosted page instead of just the chosen one.
+ */
 function walleeResolveAllowedPaymentMethodConfigurations($gatewayBasePath, $apiUserId, $apiUserKey, $spaceId, int $paymentMethodId): array
 {
     $paymentMethodService = WalleePluginCoreBootstrap::createPaymentMethodService($gatewayBasePath, $apiUserId, $apiUserKey, $spaceId);
@@ -93,7 +104,7 @@ function walleeResolveAllowedPaymentMethodConfigurations($gatewayBasePath, $apiU
 
     $allowed = [];
     foreach ($activeConfigurations as $configuration) {
-        if ($configuration->id === $paymentMethodId) {
+        if ($configuration->paymentMethodId === $paymentMethodId) {
             $allowed[] = $configuration->id;
         }
     }

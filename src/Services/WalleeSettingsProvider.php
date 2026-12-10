@@ -2,8 +2,8 @@
 namespace Wallee\Services;
 
 use Plenty\Plugin\ConfigRepository;
-use Wallee\PluginCore\Settings\DefaultSettingsProvider;
-use Wallee\PluginCore\Settings\IntegrationMode;
+use WhitelabelMachineName\PluginCore\Settings\DefaultSettingsProvider;
+use WhitelabelMachineName\PluginCore\Settings\IntegrationMode;
 
 /**
  * Bridges plugin-core's Settings port onto this plugin's own Plenty config keys

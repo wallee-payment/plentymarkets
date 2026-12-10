@@ -3,9 +3,9 @@ namespace Wallee\Services;
 
 use Wallee\Helper\PaymentHelper;
 use Wallee\Helper\WalleePluginCoreArrayConverter;
-use Wallee\PluginCore\Refund\RefundService;
-use Wallee\PluginCore\Transaction\TransactionService;
-use Wallee\PluginCore\Webhook\Command\WebhookCommandInterface;
+use WhitelabelMachineName\PluginCore\Refund\RefundService;
+use WhitelabelMachineName\PluginCore\Transaction\TransactionService;
+use WhitelabelMachineName\PluginCore\Webhook\Command\WebhookCommandInterface;
 
 /**
  * Re-fetches the refund and applies PaymentHelper::updateRefund() — the same logic

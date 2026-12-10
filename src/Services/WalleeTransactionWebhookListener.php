@@ -2,10 +2,10 @@
 namespace Wallee\Services;
 
 use Wallee\Helper\PaymentHelper;
-use Wallee\PluginCore\Transaction\TransactionService;
-use Wallee\PluginCore\Webhook\Command\WebhookCommandInterface;
-use Wallee\PluginCore\Webhook\Listener\WebhookListenerInterface;
-use Wallee\PluginCore\Webhook\WebhookContext;
+use WhitelabelMachineName\PluginCore\Transaction\TransactionService;
+use WhitelabelMachineName\PluginCore\Webhook\Command\WebhookCommandInterface;
+use WhitelabelMachineName\PluginCore\Webhook\Listener\WebhookListenerInterface;
+use WhitelabelMachineName\PluginCore\Webhook\WebhookContext;
 
 class WalleeTransactionWebhookListener implements WebhookListenerInterface
 {

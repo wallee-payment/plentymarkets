@@ -1,9 +1,9 @@
 <?php
 namespace Wallee\Helper;
 
-use Wallee\PluginCore\Refund\Refund;
-use Wallee\PluginCore\Transaction\Invoice\Invoice;
-use Wallee\PluginCore\Transaction\Transaction;
+use WhitelabelMachineName\PluginCore\Refund\Refund;
+use WhitelabelMachineName\PluginCore\Transaction\Invoice\Invoice;
+use WhitelabelMachineName\PluginCore\Transaction\Transaction;
 
 /**
  * DI-bound counterpart to resources/lib/WalleePluginCoreBootstrap.php's

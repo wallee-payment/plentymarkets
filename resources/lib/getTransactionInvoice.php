@@ -1,5 +1,5 @@
 <?php
-use Wallee\PluginCore\Transaction\Invoice\State as InvoiceState;
+use WhitelabelMachineName\PluginCore\Transaction\Invoice\State as InvoiceState;
 
 require_once __DIR__ . '/WalleePluginCoreBootstrap.php';
 
