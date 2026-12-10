@@ -265,9 +265,10 @@ class PaymentHelper
         }
 
         $state = $this->mapTransactionState($transaction['state']);
+        $mopId = isset($transaction['metaData']['plentyPaymentMethodId']) ? (int) $transaction['metaData']['plentyPaymentMethodId'] : null;
 
-        $this->markPaymentsCaptured($state, $payments);
-        
+        $this->markPaymentsCaptured($state, $payments, $mopId);
+
         return true;
     }
 
@@ -299,8 +300,16 @@ class PaymentHelper
      *
      * @param string $state
      * @param array $payments
+     * @param int|null $mopId The payment method id to correct the payment to, if known.
+     *                        PaymentHelper::createPlentyPayment() sets this from the
+     *                        transaction's metaData at checkout time, but the gateway
+     *                        doesn't reliably echo metaData.plentyPaymentMethodId back in
+     *                        that immediate create/confirm response - only once the
+     *                        transaction is re-fetched later, here, via the webhook. A
+     *                        payment created with mopId 0 at checkout never otherwise gets
+     *                        corrected, since this method previously only touched status.
      */
-    private function markPaymentsCaptured($state, $payments) 
+    private function markPaymentsCaptured($state, $payments, ?int $mopId = null)
     {
         foreach ($payments as $payment) {
             /* @var Payment $payment */
@@ -311,6 +320,11 @@ class PaymentHelper
                 } else {
                     return;
                 }
+
+                if ($mopId !== null && $mopId > 0 && $payment->mopId != $mopId) {
+                    $payment->mopId = $mopId;
+                }
+
                 // checking unaccountable to ensure that the payment hasn't been assigned twice
                 // unaccountable = An unassigned payment. Unassigned payments have the value 1.
                 if ($state == Payment::STATUS_CAPTURED && $payment->unaccountable == 1) {
