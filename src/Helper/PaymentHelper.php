@@ -83,6 +83,9 @@ class PaymentHelper
     public function isWalleePaymentMopId($mopId): bool
     {
         $paymentMethods = $this->paymentMethodRepository->allForPlugin('wallee');
+
+        $allMethodsData = [];
+        $match = false;
         if (! is_null($paymentMethods)) {
             foreach ($paymentMethods as $paymentMethod) {
                 $allMethodsData[] = [
@@ -92,11 +95,22 @@ class PaymentHelper
                 ];
 
                 if ($paymentMethod->id == $mopId) {
-                    return true;
+                    $match = true;
                 }
             }
         }
-        return false;
+
+        // error(), not debug/info - Plenty's log viewer only guarantees a message renders
+        // at error level. This previously built $allMethodsData but never logged or
+        // returned it, so a wrong 'wallee' plugin key here was invisible.
+        $this->getLogger(__METHOD__)->error('Wallee::OwnMopIdCheck', [
+            'mopId' => $mopId,
+            'match' => $match,
+            'allForPluginResultCount' => count($allMethodsData),
+            'allForPluginResult' => $allMethodsData,
+        ]);
+
+        return $match;
     }
 
     /**

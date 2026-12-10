@@ -335,22 +335,43 @@ class WalleeServiceProviderHelper
 
                 // CERES: validate MOP, then create Wallee transaction using the real order.
                 $mopId = $event->getMop();
-                if (!$this->paymentHelper->isWalleePaymentMopId($mopId)) {
+                $isOwnMop = $this->paymentHelper->isWalleePaymentMopId($mopId);
+                // error(), not debug/info - Plenty's log viewer only guarantees a message
+                // renders at error level. These three early returns previously had zero
+                // logging at all, making a silently-skipped ExecutePayment indistinguishable
+                // from one Plenty never routed to this plugin in the first place.
+                $this->getLogger(__METHOD__)->error('Wallee::ExecutePaymentMopChecked', [
+                    'orderId' => $orderId,
+                    'mopId' => $mopId,
+                    'isOwnMop' => $isOwnMop,
+                ]);
+                if (!$isOwnMop) {
                     return;
                 }
 
                 $eventMop = $this->paymentHelper->getWalleePaymentMethodByMopId($mopId);
                 if (!$eventMop) {
+                    $this->getLogger(__METHOD__)->error('Wallee::ExecutePaymentMopNotFound', [
+                        'mopId' => $mopId,
+                    ]);
                     return;
                 }
 
                 $eventOrderId = $this->orderRepository->findById($orderId);
                 if (!$eventOrderId) {
+                    $this->getLogger(__METHOD__)->error('Wallee::ExecutePaymentOrderNotFound', [
+                        'orderId' => $orderId,
+                    ]);
                     return;
                 }
 
                 // Creates CONFIRMED transaction + plentyPayment (unaccountable=1) + assigns to order.
                 $result = $this->paymentService->executePayment($eventOrderId, $eventMop);
+                $this->getLogger(__METHOD__)->error('Wallee::ExecutePaymentCompleted', [
+                    'orderId' => $orderId,
+                    'mopId' => $mopId,
+                    'resultType' => $result['type'] ?? null,
+                ]);
 
                 // Pass type directly — CERES expects 'redirectUrl' (not 'redirect') from ExecutePayment.
                 $event->setType($result['type'] ?? '');
