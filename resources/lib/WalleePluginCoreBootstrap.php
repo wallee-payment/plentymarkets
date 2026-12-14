@@ -235,7 +235,16 @@ class WalleePluginCoreBootstrap
         $settings = self::createSettings($gatewayBasePath, $userId, $apiKey, $spaceId);
         $sdkProvider = new SdkProvider($settings);
         $gateway = new RefundGateway($sdkProvider, $logger);
-        return new RefundService($gateway, self::createTransactionService($gatewayBasePath, $userId, $apiKey, $spaceId), $logger);
+        // Named arguments: RefundService gained a required $invoiceService parameter after
+        // this call was first written, which silently fed $logger into that slot instead
+        // (a positional call doesn't notice a parameter being inserted) - confirmed by a
+        // real deploy's "Argument #3 ($invoiceService) ... WalleeLibScriptLogger given".
+        return new RefundService(
+            gateway: $gateway,
+            transactionService: self::createTransactionService($gatewayBasePath, $userId, $apiKey, $spaceId),
+            invoiceService: self::createInvoiceService($gatewayBasePath, $userId, $apiKey, $spaceId),
+            logger: $logger,
+        );
     }
 
     public static function createDocumentService($gatewayBasePath, $userId, $apiKey, $spaceId): DocumentService

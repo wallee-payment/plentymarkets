@@ -999,6 +999,16 @@ class PaymentService
                 'order' => $order
             ]);
 
+            // A business-logic failure inside createRefund.php throws (caught below), but a
+            // fatal PHP error in the sandboxed script itself (e.g. a constructor argument
+            // mismatch - this exact thing happened once already, see Bootstrap.php's
+            // createRefundService()) comes back from Plenty's library-call runtime as this
+            // error-shaped array instead, same convention already used for
+            // createTransactionFromOrder's result elsewhere in this file.
+            if (is_array($refund) && ($refund['error'] ?? false)) {
+                throw new \Exception($refund['error_msg'] ?? 'createRefund.php returned an error-shaped result.');
+            }
+
             $this->getLogger(__METHOD__)->error('Wallee::RefundCreatedAtGateway', [
                 'transactionId' => $transactionId,
                 'refundOrderId' => $refundOrder->id,
