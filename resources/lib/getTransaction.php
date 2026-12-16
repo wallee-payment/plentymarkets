@@ -1,13 +1,8 @@
 <?php
-use Wallee\Sdk\Service\TransactionService;
 
-require_once __DIR__ . '/WalleeSdkHelper.php';
+require_once __DIR__ . '/WalleePluginCore.php';
 
-$client = WalleeSdkHelper::getApiClient(SdkRestApi::getParam('gatewayBasePath'), SdkRestApi::getParam('apiUserId'), SdkRestApi::getParam('apiUserKey'));
+$pluginCore = WalleePluginCore::fromParams();
+$transaction = $pluginCore->getTransactionService()->getTransaction($pluginCore->getSpaceId(), (int) SdkRestApi::getParam('id'));
 
-$spaceId = SdkRestApi::getParam('spaceId');
-
-$service = new TransactionService($client);
-$transaction = $service->read($spaceId, SdkRestApi::getParam('id'));
-
-return WalleeSdkHelper::convertData($transaction);
+return WalleeResultMapper::transaction($transaction);

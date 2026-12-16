@@ -37,10 +37,11 @@
 		"IO": ">=3.0.0"
 	},
 	"platform": {
-		"php": ">=7.3 <8.1"
+		"php": ">=8.2"
 	},
 	"dependencies": {
-		"wallee/sdk": "4.8.1"
+		"wallee/sdk": "4.9.3",
+		"wallee/plugin-core": "0.1.14"
 	},
 	"runOnBuild": [
 		"Wallee\\Migrations\\CreatePaymentMethods",

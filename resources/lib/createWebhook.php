@@ -1,137 +1,50 @@
 <?php
-use Wallee\Sdk\Model\WebhookListenerCreate;
-use Wallee\Sdk\Model\WebhookListenerUpdate;
-use Wallee\Sdk\Model\WebhookUrlCreate;
-use Wallee\Sdk\Model\WebhookUrlUpdate;
-use Wallee\Sdk\Service\WebhookListenerService;
-use Wallee\Sdk\Service\WebhookUrlService;
 
-require_once __DIR__ . '/WalleeSdkHelper.php';
+use Wallee\PluginCore\Transaction\Invoice\State as InvoiceState;
+use Wallee\PluginCore\Refund\State as RefundState;
+use Wallee\PluginCore\Transaction\State as TransactionState;
+use Wallee\PluginCore\Webhook\Command\WebhookCommandInterface;
+use Wallee\PluginCore\Webhook\Enum\WebhookListener;
+use Wallee\PluginCore\Webhook\Listener\WebhookListenerInterface;
+use Wallee\PluginCore\Webhook\Listener\WebhookListenerRegistry;
+use Wallee\PluginCore\Webhook\WebhookContext;
 
-class WebhookEntity
+require_once __DIR__ . '/WalleePluginCore.php';
+
+/**
+ * Stands in for the handlers of the listener registry: webhooks are processed by the plugin's
+ * cron, the registry only tells PluginCore which entities and states to listen to.
+ */
+class WalleeUnhandledWebhook implements WebhookListenerInterface
 {
-
-    private $id;
-
-    private $name;
-
-    private $states;
-
-    public function __construct($id, $name, array $states)
+    public function getCommand(WebhookContext $context): WebhookCommandInterface
     {
-        $this->id = $id;
-        $this->name = $name;
-        $this->states = $states;
-    }
-
-    public function getId()
-    {
-        return $this->id;
-    }
-
-    public function getName()
-    {
-        return $this->name;
-    }
-
-    public function getStates()
-    {
-        return $this->states;
+        throw new \LogicException('Webhooks are processed by the plugin, not in lib scripts.');
     }
 }
 
-$webhookEntities = [];
-$webhookEntities[] = new WebhookEntity(1472041829003, 'Transaction', [
-    \Wallee\Sdk\Model\TransactionState::AUTHORIZED,
-    \Wallee\Sdk\Model\TransactionState::DECLINE,
-    \Wallee\Sdk\Model\TransactionState::FAILED,
-    \Wallee\Sdk\Model\TransactionState::FULFILL,
-    \Wallee\Sdk\Model\TransactionState::VOIDED,
-    \Wallee\Sdk\Model\TransactionState::COMPLETED
-], 'update-transaction');
-$webhookEntities[] = new WebhookEntity(1472041816898, 'Transaction Invoice', [
-    \Wallee\Sdk\Model\TransactionInvoiceState::NOT_APPLICABLE,
-    \Wallee\Sdk\Model\TransactionInvoiceState::PAID,
-    \Wallee\Sdk\Model\TransactionInvoiceState::DERECOGNIZED
-], 'update-transaction-invoice');
-$webhookEntities[] = new WebhookEntity(1472041839405, 'Refund', [
-    \Wallee\Sdk\Model\RefundState::SUCCESSFUL,
-    \Wallee\Sdk\Model\RefundState::FAILED
-]);
+$pluginCore = WalleePluginCore::fromParams();
+$spaceId = $pluginCore->getSpaceId();
+$webhookService = $pluginCore->getWebhookService();
+$name = 'plentymarkets ' . SdkRestApi::getParam('storeId');
+$notificationUrl = (string) SdkRestApi::getParam('notificationUrl');
 
-$client = WalleeSdkHelper::getApiClient(SdkRestApi::getParam('gatewayBasePath'), SdkRestApi::getParam('apiUserId'), SdkRestApi::getParam('apiUserKey'));
-$spaceId = SdkRestApi::getParam('spaceId');
-
-$webhookUrlService = new WebhookUrlService($client);
-$webhookListenerService = new WebhookListenerService($client);
-
-$query = new \Wallee\Sdk\Model\EntityQuery();
-$query->setNumberOfEntities(1);
-$filter = new \Wallee\Sdk\Model\EntityQueryFilter();
-$filter->setType(\Wallee\Sdk\Model\EntityQueryFilterType::_AND);
-$filter->setChildren([
-    WalleeSdkHelper::createEntityFilter('name', 'plentymarkets ' . SdkRestApi::getParam('storeId')),
-    WalleeSdkHelper::createEntityFilter('state', \Wallee\Sdk\Model\CreationEntityState::ACTIVE),
-]);
-$query->setFilter($filter);
-$webhookResult = $webhookUrlService->search($spaceId, $query);
-if (empty($webhookResult)) {
-    // If no existing webhook URL is found for this store, we create a new one.
-    $webhookUrlRequest = new WebhookUrlCreate();
-    $webhookUrlRequest->setState(\Wallee\Sdk\Model\CreationEntityState::ACTIVE);
-    $webhookUrlRequest->setName('plentymarkets ' . SdkRestApi::getParam('storeId'));
-    $webhookUrlRequest->setUrl(SdkRestApi::getParam('notificationUrl'));
-    $webhookUrlRequest->setEnablePayloadSignatureAndState(true);
-    $webhookUrl = $webhookUrlService->create($spaceId, $webhookUrlRequest);
-} else {
-    $webhookUrl = $webhookResult[0];
-    // If the registered URL has changed (e.g. during a plugin update to /rest/v1/),
-    // we update the webhook URL in-place so existing listeners remain valid and active.
-    if ($webhookUrl->getUrl() !== SdkRestApi::getParam('notificationUrl')) {
-        $webhookUrlUpdateRequest = new WebhookUrlUpdate();
-        $webhookUrlUpdateRequest->setId($webhookUrl->getId());
-        $webhookUrlUpdateRequest->setVersion($webhookUrl->getVersion());
-        $webhookUrlUpdateRequest->setUrl(SdkRestApi::getParam('notificationUrl'));
-        $webhookUrl = $webhookUrlService->update($spaceId, $webhookUrlUpdateRequest);
+$registry = new WebhookListenerRegistry();
+$listen = static function (WebhookListener $entity, array $states) use ($registry): void {
+    foreach ($states as $state) {
+        $registry->addListener($entity, $state->value, new WalleeUnhandledWebhook());
     }
-}
-
-$query = new \Wallee\Sdk\Model\EntityQuery();
-$filter = new \Wallee\Sdk\Model\EntityQueryFilter();
-$filter->setType(\Wallee\Sdk\Model\EntityQueryFilterType::_AND);
-$filter->setChildren([
-    WalleeSdkHelper::createEntityFilter('state', \Wallee\Sdk\Model\CreationEntityState::ACTIVE),
-    WalleeSdkHelper::createEntityFilter('url.id', $webhookUrl->getId())
+};
+$listen(WebhookListener::TRANSACTION, [
+    TransactionState::AUTHORIZED, TransactionState::DECLINE, TransactionState::FAILED,
+    TransactionState::FULFILL, TransactionState::VOIDED, TransactionState::COMPLETED,
 ]);
-$query->setFilter($filter);
-$existingListeners = $webhookListenerService->search($spaceId, $query);
+$listen(WebhookListener::TRANSACTION_INVOICE, [InvoiceState::NOT_APPLICABLE, InvoiceState::PAID, InvoiceState::DERECOGNIZED]);
+$listen(WebhookListener::REFUND, [RefundState::SUCCESSFUL, RefundState::FAILED]);
 
-foreach ($webhookEntities as $webhookEntity) {
-    $exists = false;
-    foreach ($existingListeners as $existingListener) {
-        if ($existingListener->getEntity() == $webhookEntity->getId()) {
-            $exists = true;
+// The name is unique per store, so a store whose notification URL moved (e.g. to /rest/v1/ in
+// a plugin update) has its URL updated in place and keeps its listeners. Listeners created
+// here send signed payloads, PluginCore's default; existing ones keep their portal setting.
+$webhookService->synchronizeWebhooks($spaceId, $notificationUrl, $name, $registry, matchUrlByName: true);
 
-            if (!$existingListener->getEnablePayloadSignatureAndState()) {
-
-                $webhookListenerRequest = new WebhookListenerUpdate();
-                $webhookListenerRequest->setId($existingListener->getId());
-                $webhookListenerRequest->setVersion($existingListener->getVersion());
-                $webhookListenerRequest->setEnablePayloadSignatureAndState(true);
-
-                $webhookListenerService->update($spaceId, $webhookListenerRequest);
-            }
-        }
-    }
-
-    if (! $exists) {
-        $webhookListenerRequest = new WebhookListenerCreate();
-        $webhookListenerRequest->setState(\Wallee\Sdk\Model\CreationEntityState::ACTIVE);
-        $webhookListenerRequest->setEntity($webhookEntity->getId());
-        $webhookListenerRequest->setEntityStates($webhookEntity->getStates());
-        $webhookListenerRequest->setName('plentymarkets ' . SdkRestApi::getParam('storeId') . ' ' . $webhookEntity->getName());
-        $webhookListenerRequest->setUrl($webhookUrl);
-
-        $webhookListenerService->create($spaceId, $webhookListenerRequest);
-    }
-}
+return true;

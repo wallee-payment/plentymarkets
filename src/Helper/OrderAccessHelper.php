@@ -215,6 +215,33 @@ class OrderAccessHelper
      */
     public function getTransactionIdForOrder(Order $order)
     {
+        return $this->getPaymentPropertyForOrder($order, PaymentProperty::TYPE_TRANSACTION_ID);
+    }
+
+    /**
+     * Returns the id of the wallee refund made for the given credit note.
+     *
+     * PaymentService::refund() assigns the refund's payment to the credit note, not to the
+     * order it refunds.
+     *
+     * @param Order $creditNote
+     * @return string|null
+     */
+    public function getRefundIdForOrder(Order $creditNote)
+    {
+        return $this->getPaymentPropertyForOrder($creditNote, PaymentProperty::TYPE_REFUND_ID);
+    }
+
+    /**
+     * Returns a property of the latest wallee payment of the given order that has it,
+     * leaving out canceled payments.
+     *
+     * @param Order $order
+     * @param int $propertyType
+     * @return string|null
+     */
+    private function getPaymentPropertyForOrder(Order $order, $propertyType)
+    {
         $payments = $this->paymentRepository->getPaymentsByOrderId($order->id);
         foreach (array_reverse($payments) as $payment) {
             /* @var Payment $payment */
@@ -224,9 +251,9 @@ class OrderAccessHelper
             if (! $this->paymentHelper->isWalleePaymentMopId($payment->mopId)) {
                 continue;
             }
-            $transactionId = $this->paymentHelper->getPaymentPropertyValue($payment, PaymentProperty::TYPE_TRANSACTION_ID);
-            if (! empty($transactionId)) {
-                return $transactionId;
+            $value = $this->paymentHelper->getPaymentPropertyValue($payment, $propertyType);
+            if (! empty($value)) {
+                return $value;
             }
         }
 

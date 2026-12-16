@@ -174,25 +174,8 @@ class WalleeServiceProviderHelper
                     return;
                 }
 
-                $transactionId = $this->session->getPlugin()->getValue('walleeTransactionId');
-
-                // Link the basket-level transaction to the newly created order. An order with nothing
-                // to pay is completed without a transaction, so a basket transaction left over from
-                // before the coupon was applied must not be linked to it.
-                if ($transactionId && !$this->paymentService->isZeroAmountOrder($fullOrder)) {
-                    try {
-                        /** @var \Wallee\Services\WalleeSdkService $sdkService */
-                        $sdkService = pluginApp(\Wallee\Services\WalleeSdkService::class);
-                        $sdkService->call('updateTransaction', [
-                            'id' => $transactionId,
-                            'merchantReference' => (string) $order->id,
-                        ]);
-                    } catch (\Exception $e) {
-                        $this->getLogger(__METHOD__)->error('Wallee::TransactionLinkFailed', [
-                            'error' => $e->getMessage(),
-                        ]);
-                    }
-                }
+                // The basket transaction in the session is linked to the order by executePayment():
+                // createTransactionFromOrder updates it with the order, merchant reference included.
 
                 $paymentMethod = $this->paymentHelper->getWalleePaymentMethodByMopId($order->methodOfPaymentId);
                 if (!$paymentMethod) {
@@ -295,9 +278,9 @@ class WalleeServiceProviderHelper
                     if (empty($redirectUrl)) {
                         $transactionId = $this->session->getPlugin()->getValue('walleeTransactionId');
                         if ($transactionId) {
-                            /** @var \Wallee\Services\WalleeSdkService $sdkService */
-                            $sdkService = pluginApp(\Wallee\Services\WalleeSdkService::class);
-                            $paymentPageUrl = $sdkService->call('buildPaymentPageUrl', ['id' => $transactionId]);
+                            /** @var \Wallee\Services\PluginCoreService $pluginCoreService */
+                            $pluginCoreService = pluginApp(\Wallee\Services\PluginCoreService::class);
+                            $paymentPageUrl = $pluginCoreService->call('buildPaymentPageUrl', ['id' => $transactionId]);
                             if (!empty($paymentPageUrl) && !is_array($paymentPageUrl)) {
                                 $redirectUrl = $paymentPageUrl;
                             }

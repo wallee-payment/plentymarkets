@@ -5,7 +5,7 @@
 		<meta http-equiv="X-UA-Compatible" content="IE=edge">
 		<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 		<meta name="keywords" value="wallee, PlentyONE, PlentyONE Extension, Payment, Payment Integration, Documentation"><meta name="description" value="The documentation for the PlentyONE extension that enables processing payments with wallee.">		
-		<link rel="canonical" href="https://plugin-documentation.wallee.com/wallee-payment/plentymarkets/master/docs/en/documentation.html" />
+		<link rel="canonical" href="@WalleeCanonicalPath(https://plugin-documentation.wallee.com/wallee-payment, docs/en/documentation.html)" />
 		<title>wallee PlentyONE</title>
 		<link href="assets/monokai-sublime.css" rel="stylesheet" />
 		<link href="assets/base.css" rel="stylesheet" />
@@ -23,7 +23,7 @@
 		</a>
 	</li>
 	<li>
-		<a href="https://github.com/wallee-payment/plentymarkets/releases/tag/2.2.4/">
+		<a href="@WalleeReleasePath()">
 			Source
 		</a>
 	</li>
@@ -406,14 +406,35 @@ this interval.</p>
 </div><div class="paragraph">
 <p>In order to do so please follow the steps below in the backend of your PlentyONE store:</p>
 </div><div class="paragraph">
-<p>First you have to create an <strong>Event procedure</strong> for a status change. This can be done under System settings &gt; Orders &gt; Events:</p>
+<p>First you have to create a <strong>flow</strong> that refunds the payment when an order changes its status. This can be done under Automation &gt; Flow Studio:</p>
+</div><div class="olist arabic">
+<ol class="arabic">
+<li>
+<p>Create a flow, give it a name and choose the <strong>Event-based</strong> trigger.</p>
+</li>
+<li>
+<p>Select the event <code>Order status changed</code> with <code>Order</code> as the main object, and the status that should trigger the refund (in our example below <code>[11.1] Credit note disbursed</code>).</p>
+</li>
+<li>
+<p>Add an action from the folder <strong>Plugin (Legacy)</strong>, where you should find an action called <code>Refund the wallee payment</code>.</p>
+</li>
+<li>
+<p>Save and activate the flow.</p>
+</li>
+</ol>
+</div><div class="paragraph">
+<p><strong>If your store does not have Flow Studio</strong></p>
+</div><div class="paragraph">
+<p>PlentyONE no longer maintains event procedures and plans to remove them, so use a flow if you can. If you already have an event procedure for refunds, deactivate it once the flow is active, so that the refund is not triggered twice.</p>
+</div><div class="paragraph">
+<p>Without Flow Studio, create an <strong>Event procedure</strong> under System settings &gt; Orders &gt; Events instead:</p>
 </div><div class="olist arabic">
 <ol class="arabic">
 <li>
 <p>There you can create an event using the + button, give it a name and select the status change that should trigger the action (in our example below <code>[11.1] Credit note disbursed</code>).</p>
 </li>
 <li>
-<p>Within this event, you should then create a procedure and select the action under the folder <strong>Plugins</strong> where you should find an action called <code>Refund of the wallee payment</code>.</p>
+<p>Within this event, you should then create a procedure and select the action under the folder <strong>Plugins</strong> where you should find an action called <code>Refund the wallee payment</code>.</p>
 </li>
 <li>
 <p>Store the configuration using the save button.</p>
@@ -437,7 +458,7 @@ this interval.</p>
 <p>By clicking on the save button it will create a return/credit note for your order.</p>
 </li>
 <li>
-<p>Move the status of the return/credit note into the state that you have configured in the event procedure as explained above. This will now automatically synchronize the refund with wallee.</p>
+<p>Move the status of the return/credit note into the state that you have configured in the flow or event procedure as explained above. This will now automatically synchronize the refund with wallee.</p>
 </li>
 </ol>
 </div><div class="imageblock">

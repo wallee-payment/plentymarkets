@@ -33,9 +33,9 @@ class WebhookCronHandler extends CronHandler
 
     /**
      *
-     * @var WalleeSdkService
+     * @var PluginCoreService
      */
-    private $sdkService;
+    private $pluginCoreService;
 
     /**
      *
@@ -49,15 +49,15 @@ class WebhookCronHandler extends CronHandler
      * @param ConfigRepository $config
      * @param PaymentHelper $paymentHelper
      * @param PaymentService $paymentService
-     * @param WalleeSdkService $sdkService
+     * @param PluginCoreService $pluginCoreService
      * @param WebhookRepositoryContract $webhookRepository
      */
-    public function __construct(ConfigRepository $config, PaymentHelper $paymentHelper, PaymentService $paymentService, WalleeSdkService $sdkService, WebhookRepositoryContract $webhookRepository)
+    public function __construct(ConfigRepository $config, PaymentHelper $paymentHelper, PaymentService $paymentService, PluginCoreService $pluginCoreService, WebhookRepositoryContract $webhookRepository)
     {
         $this->config = $config;
         $this->paymentHelper = $paymentHelper;
         $this->paymentService = $paymentService;
-        $this->sdkService = $sdkService;
+        $this->pluginCoreService = $pluginCoreService;
         $this->webhookRepository = $webhookRepository;
     }
 
@@ -67,7 +67,7 @@ class WebhookCronHandler extends CronHandler
         // This is a no-op if the listeners already exist, so it is safe to call on every cron run.
         try {
             $this->paymentService->createWebhook();
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             $this->getLogger(__METHOD__)->error('Wallee::CronWebhookEnsureFailed', [
                 'message' => $e->getMessage(),
             ]);
@@ -104,8 +104,18 @@ class WebhookCronHandler extends CronHandler
                 if ($result) {
                     $this->webhookRepository->deleteWebhook($webhook->id);
                 }
-            } catch (\Exception $e) {
-                $this->getLogger(__METHOD__)->error('The webhook processing failed.', $e);
+            } catch (\Throwable $e) {
+                // Errors are caught too, so one broken webhook does not keep the others waiting.
+                $this->getLogger(__METHOD__)->error('The webhook processing failed.', [
+                    'webhookId' => $webhook->id,
+                    'listenerEntityTechnicalName' => $webhook->listenerEntityTechnicalName,
+                    'entityId' => $webhook->entityId,
+                    'spaceId' => $webhook->spaceId,
+                    'exceptionClass' => get_class($e),
+                    'message' => $e->getMessage(),
+                    'file' => $e->getFile(),
+                    'line' => $e->getLine(),
+                ]);
             }
         }
     }
@@ -114,7 +124,7 @@ class WebhookCronHandler extends CronHandler
     {
         if (strtolower($webhook->listenerEntityTechnicalName) == 'transaction') {
             $transactionId = $webhook->entityId;
-            $transaction = $this->sdkService->call('getTransaction', [
+            $transaction = $this->pluginCoreService->call('getTransaction', [
                 'id' => $transactionId,
                 'spaceId' => $webhook->spaceId
             ]);
@@ -128,7 +138,7 @@ class WebhookCronHandler extends CronHandler
             return $this->paymentHelper->updatePlentyPayment($transaction);
         } elseif (strtolower($webhook->listenerEntityTechnicalName) == 'transactioninvoice') {
             $transactionInvoiceId = $webhook->entityId;
-            $transactionInvoice = $this->sdkService->call('getTransactionInvoice', [
+            $transactionInvoice = $this->pluginCoreService->call('getTransactionInvoice', [
                 'id' => $transactionInvoiceId,
                 'spaceId' => $webhook->spaceId
             ]);
@@ -142,7 +152,7 @@ class WebhookCronHandler extends CronHandler
             return $this->paymentHelper->updateInvoice($transactionInvoice);
         } elseif (strtolower($webhook->listenerEntityTechnicalName) == 'refund') {
             $refundId = $webhook->entityId;
-            $refund = $this->sdkService->call('getRefund', [
+            $refund = $this->pluginCoreService->call('getRefund', [
                 'id' => $refundId,
                 'spaceId' => $webhook->spaceId
             ]);

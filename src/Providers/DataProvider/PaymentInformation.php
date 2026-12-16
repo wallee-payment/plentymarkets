@@ -6,7 +6,7 @@ use Plenty\Modules\Payment\Contracts\PaymentRepositoryContract;
 use Plenty\Modules\Payment\Models\Payment;
 use Plenty\Modules\Payment\Models\PaymentProperty;
 use Wallee\Helper\OrderAccessHelper;
-use Wallee\Services\WalleeSdkService;
+use Wallee\Services\PluginCoreService;
 use Plenty\Plugin\ConfigRepository;
 
 class PaymentInformation
@@ -25,7 +25,7 @@ class PaymentInformation
                     }
                 }
                 if (! empty($transactionId)) {
-                    $transaction = pluginApp(WalleeSdkService::class)->call('getTransaction', [
+                    $transaction = pluginApp(PluginCoreService::class)->call('getTransaction', [
                         'id' => $transactionId
                     ]);
                     if (is_array($transaction) && isset($transaction['error'])) {

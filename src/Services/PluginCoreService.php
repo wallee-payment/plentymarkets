@@ -4,7 +4,13 @@ namespace Wallee\Services;
 use Plenty\Modules\Plugin\Libs\Contracts\LibraryCallContract;
 use Plenty\Plugin\ConfigRepository;
 
-class WalleeSdkService
+/**
+ * Runs the scripts in resources/lib, which use PluginCore.
+ *
+ * plentymarkets makes external libraries available to those scripts only, so the plugin's own
+ * classes reach PluginCore through call().
+ */
+class PluginCoreService
 {
 
     const GATEWAY_BASE_PATH = 'https://app-wallee.com';
@@ -33,8 +39,9 @@ class WalleeSdkService
     }
 
     /**
+     * Runs a lib script with the API credentials and, unless given, the configured space.
      *
-     * @param string $method
+     * @param string $method The name of the script, without .php
      * @param array $parameters
      * @return mixed
      */
@@ -51,7 +58,7 @@ class WalleeSdkService
 
     public function validateWebhook(int $spaceId, string $signature, string $payload)
     {
-        return $this->call('WebhookService.validate', [
+        return $this->call('validateWebhook', [
             'spaceId' => $spaceId,
             'signature' => $signature,
             'payload' => $payload

@@ -7,7 +7,7 @@ use Plenty\Plugin\Http\Request;
 use Plenty\Plugin\Http\Response;
 use Plenty\Plugin\Log\Loggable;
 use Wallee\Helper\OrderAccessHelper;
-use Wallee\Services\WalleeSdkService;
+use Wallee\Services\PluginCoreService;
 
 class PaymentTransactionController extends Controller
 {
@@ -28,9 +28,9 @@ class PaymentTransactionController extends Controller
 
     /**
      *
-     * @var WalleeSdkService
+     * @var PluginCoreService
      */
-    private $sdkService;
+    private $pluginCoreService;
 
     /**
      *
@@ -43,14 +43,14 @@ class PaymentTransactionController extends Controller
      *
      * @param Request $request
      * @param Response $response
-     * @param WalleeSdkService $sdkService
+     * @param PluginCoreService $pluginCoreService
      * @param OrderAccessHelper $orderAccessHelper
      */
-    public function __construct(Request $request, Response $response, WalleeSdkService $sdkService, OrderAccessHelper $orderAccessHelper)
+    public function __construct(Request $request, Response $response, PluginCoreService $pluginCoreService, OrderAccessHelper $orderAccessHelper)
     {
         $this->request = $request;
         $this->response = $response;
-        $this->sdkService = $sdkService;
+        $this->pluginCoreService = $pluginCoreService;
         $this->orderAccessHelper = $orderAccessHelper;
     }
 
@@ -76,6 +76,50 @@ class PaymentTransactionController extends Controller
     public function downloadPackingSlip(int $orderId, string $accessKey)
     {
         return $this->downloadDocument($orderId, $accessKey, 'getPackingSlip');
+    }
+
+    /**
+     * Returns the credit note document of a refund, addressed by the credit note's own order id
+     * and access key, not those of the order it refunds.
+     *
+     * @param int $orderId
+     * @param string $accessKey
+     * @return Response
+     */
+    public function downloadRefundDocument(int $orderId, string $accessKey)
+    {
+        $creditNote = $this->orderAccessHelper->findOwnOrder($orderId, $accessKey);
+        if (! ($creditNote instanceof Order)) {
+            $this->getLogger(__METHOD__)->warning('Wallee::DocumentAccessDenied', [
+                'orderId' => $orderId,
+                'document' => 'getRefundDocument'
+            ]);
+            return $this->notFound();
+        }
+
+        $refundId = $this->orderAccessHelper->getRefundIdForOrder($creditNote);
+        if (empty($refundId)) {
+            return $this->notFound();
+        }
+
+        $refund = $this->pluginCoreService->call('getRefund', [
+            'id' => $refundId
+        ]);
+
+        // The document only exists once the refund went through.
+        if (! is_array($refund) || isset($refund['error']) || ($refund['state'] ?? '') != 'SUCCESSFUL') {
+            return $this->notFound();
+        }
+
+        $document = $this->pluginCoreService->call('getRefundDocument', [
+            'id' => $refundId
+        ]);
+
+        if (! is_array($document) || isset($document['error']) || empty($document['data'])) {
+            return $this->notFound();
+        }
+
+        return $this->download($document);
     }
 
     /**
@@ -105,7 +149,7 @@ class PaymentTransactionController extends Controller
             return $this->notFound();
         }
 
-        $transaction = $this->sdkService->call('getTransaction', [
+        $transaction = $this->pluginCoreService->call('getTransaction', [
             'id' => $transactionId
         ]);
 
@@ -114,7 +158,7 @@ class PaymentTransactionController extends Controller
             return $this->notFound();
         }
 
-        $document = $this->sdkService->call($sdkMethod, [
+        $document = $this->pluginCoreService->call($sdkMethod, [
             'id' => $transactionId
         ]);
 

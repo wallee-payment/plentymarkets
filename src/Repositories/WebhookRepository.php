@@ -19,6 +19,8 @@ class WebhookRepository implements WebhookRepositoryContract
         $webhookList = $database->query(Webhook::class)
             ->where('listenerEntityTechnicalName', '=', $data['listenerEntityTechnicalName'])
             ->where('entityId', '=', $data['entityId'])
+            // A webhook naming the wrong space must not stand in for the real one.
+            ->where('spaceId', '=', $data['spaceId'])
             ->get();
         if (! empty($webhookList)) {
             return current($webhookList);

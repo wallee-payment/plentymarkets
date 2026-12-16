@@ -8,7 +8,7 @@ use Plenty\Plugin\Http\Response;
 use Wallee\Helper\PaymentHelper;
 use Wallee\Services\PaymentService;
 use Plenty\Plugin\Log\Loggable;
-use Wallee\Services\WalleeSdkService;
+use Wallee\Services\PluginCoreService;
 use Wallee\Contracts\WebhookRepositoryContract;
 
 class PaymentNotificationController extends Controller
@@ -48,9 +48,9 @@ class PaymentNotificationController extends Controller
 
     /**
      *
-     * @var WalleeSdkService
+     * @var PluginCoreService
      */
-    private $sdkService;
+    private $pluginCoreService;
 
     /**
      *
@@ -66,7 +66,7 @@ class PaymentNotificationController extends Controller
      * @param ConfigRepository $config
      * @param PaymentHelper $paymentHelper
      * @param PaymentService $paymentService
-     * @param WalleeSdkService $sdkService
+     * @param PluginCoreService $pluginCoreService
      * @param WebhookRepositoryContract $webhookRepository
      */
     public function __construct(
@@ -75,7 +75,7 @@ class PaymentNotificationController extends Controller
         ConfigRepository $config,
         PaymentHelper $paymentHelper,
         PaymentService $paymentService,
-        WalleeSdkService $sdkService,
+        PluginCoreService $pluginCoreService,
         WebhookRepositoryContract $webhookRepository
     )
     {
@@ -84,7 +84,7 @@ class PaymentNotificationController extends Controller
         $this->config = $config;
         $this->paymentHelper = $paymentHelper;
         $this->paymentService = $paymentService;
-        $this->sdkService = $sdkService;
+        $this->pluginCoreService = $pluginCoreService;
         $this->webhookRepository = $webhookRepository;
     }
 
@@ -93,31 +93,38 @@ class PaymentNotificationController extends Controller
         $rawBody = $this->request->getContent();
         $signature = $this->request->header('x-signature');
 
-        if (!$signature) {
-            $this->getLogger(__METHOD__)->error('Webhook without signature');
-            return $this->response->make('', 401);
-        }
+        // Signing is a per-listener option in the portal, so an unsigned webhook is accepted:
+        // it only names an entity, which the cron reads from the API before acting on it. A
+        // signed one must carry a valid signature.
+        if ($signature) {
+            try {
+                $decoded = json_decode($rawBody);
 
-        try {
-            $decoded = json_decode($rawBody);
-
-            // $this->sdkService->validateWebhook(
-            //     $decoded->spaceId,
-            //     $signature,
-            //     $rawBody
-            // );
-
-        } catch (\Exception $e) {
-            $this->getLogger(__METHOD__)->error(
-                'Webhook signature validation failed',
-                [
-                    'exceptionMessage' => $e->getMessage(),
-                    'exceptionCode' => $e->getCode(),
-                    'file' => $e->getFile(),
-                    'line' => $e->getLine()
-                ]
-            );
-            return $this->response->make('', 403);
+                // A failed lib call answers with an error array instead of true, so anything
+                // but true is a rejection.
+                $valid = $this->pluginCoreService->validateWebhook(
+                    (int) ($decoded->spaceId ?? 0),
+                    $signature,
+                    $rawBody
+                );
+                if ($valid !== true) {
+                    $this->getLogger(__METHOD__)->error('Webhook signature validation failed', [
+                        'result' => $valid,
+                    ]);
+                    return $this->response->make('', 403);
+                }
+            } catch (\Throwable $e) {
+                $this->getLogger(__METHOD__)->error(
+                    'Webhook signature validation failed',
+                    [
+                        'exceptionMessage' => $e->getMessage(),
+                        'exceptionCode' => $e->getCode(),
+                        'file' => $e->getFile(),
+                        'line' => $e->getLine()
+                    ]
+                );
+                return $this->response->make('', 403);
+            }
         }
 
         $webhookRequest = json_decode($this->request->getContent());

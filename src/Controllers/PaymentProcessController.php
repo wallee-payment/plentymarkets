@@ -7,7 +7,7 @@ use Plenty\Plugin\Controller;
 use Plenty\Plugin\Http\Request;
 use Plenty\Plugin\Http\Response;
 use Plenty\Plugin\Log\Loggable;
-use Wallee\Services\WalleeSdkService;
+use Wallee\Services\PluginCoreService;
 use Wallee\Helper\PaymentHelper;
 use Plenty\Plugin\Templates\Twig;
 use Plenty\Modules\Payment\Contracts\PaymentRepositoryContract;
@@ -44,9 +44,9 @@ class PaymentProcessController extends Controller
 
     /**
      *
-     * @var WalleeSdkService
+     * @var PluginCoreService
      */
-    private $sdkService;
+    private $pluginCoreService;
 
     /**
      *
@@ -142,7 +142,7 @@ class PaymentProcessController extends Controller
      * Constructor.
      *
      * @param Response $response
-     * @param WalleeSdkService $sdkService
+     * @param PluginCoreService $pluginCoreService
      * @param NotificationService $notificationService
      * @param PaymentService $paymentService
      * @param PaymentHelper $paymentHelper
@@ -159,11 +159,11 @@ class PaymentProcessController extends Controller
      * @param BasketItemRepositoryContract $basketItemRepository
      * @param OrderAccessHelper $orderAccessHelper
      */
-    public function __construct(Response $response, WalleeSdkService $sdkService, NotificationService $notificationService, PaymentService $paymentService, PaymentHelper $paymentHelper, PaymentRepositoryContract $paymentRepository, OrderRepositoryContract $orderRepository, PaymentOrderRelationRepositoryContract $paymentOrderRelationRepository, OrderHelper $orderHelper, OrderService $orderService, FrontendPaymentMethodRepositoryContract $frontendPaymentMethodRepository, PaymentMethodRepositoryContract $paymentMethodService, SessionStorageService $sessionStorage, FrontendSessionStorageFactoryContract $frontendSession, ConfigRepository $config, BasketItemRepositoryContract $basketItemRepository, OrderAccessHelper $orderAccessHelper)
+    public function __construct(Response $response, PluginCoreService $pluginCoreService, NotificationService $notificationService, PaymentService $paymentService, PaymentHelper $paymentHelper, PaymentRepositoryContract $paymentRepository, OrderRepositoryContract $orderRepository, PaymentOrderRelationRepositoryContract $paymentOrderRelationRepository, OrderHelper $orderHelper, OrderService $orderService, FrontendPaymentMethodRepositoryContract $frontendPaymentMethodRepository, PaymentMethodRepositoryContract $paymentMethodService, SessionStorageService $sessionStorage, FrontendSessionStorageFactoryContract $frontendSession, ConfigRepository $config, BasketItemRepositoryContract $basketItemRepository, OrderAccessHelper $orderAccessHelper)
     {
         parent::__construct();
         $this->response = $response;
-        $this->sdkService = $sdkService;
+        $this->pluginCoreService = $pluginCoreService;
         $this->notificationService = $notificationService;
         $this->paymentService = $paymentService;
         $this->paymentHelper = $paymentHelper;
@@ -187,7 +187,7 @@ class PaymentProcessController extends Controller
      */
     public function failTransaction(Twig $twig, int $id)
     {
-        $transaction = $this->sdkService->call('getTransaction', [
+        $transaction = $this->pluginCoreService->call('getTransaction', [
             'id' => $id
         ]);
         // Get the current language from session storage
@@ -283,7 +283,7 @@ class PaymentProcessController extends Controller
     public function returnFailed(int $transactionId)
     {
 
-        $transaction = $this->sdkService->call('getTransaction', [
+        $transaction = $this->pluginCoreService->call('getTransaction', [
             'id' => $transactionId
         ]);
 
@@ -542,7 +542,7 @@ class PaymentProcessController extends Controller
      */
     public function getTransactionFailure(int $id)
     {
-        $transaction = $this->sdkService->call('getTransaction', ['id' => $id]);
+        $transaction = $this->pluginCoreService->call('getTransaction', ['id' => $id]);
 
         if (is_array($transaction) && isset($transaction['error'])) {
             return $this->response->make(

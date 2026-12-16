@@ -1,13 +1,18 @@
 <?php
-use Wallee\Sdk\Service\TransactionInvoiceService;
 
-require_once __DIR__ . '/WalleeSdkHelper.php';
+use Wallee\PluginCore\Transaction\Invoice\State;
 
-$client = WalleeSdkHelper::getApiClient(SdkRestApi::getParam('gatewayBasePath'), SdkRestApi::getParam('apiUserId'), SdkRestApi::getParam('apiUserKey'));
+require_once __DIR__ . '/WalleePluginCore.php';
 
-$spaceId = SdkRestApi::getParam('spaceId');
+$pluginCore = WalleePluginCore::fromParams();
+$spaceId = $pluginCore->getSpaceId();
+$invoice = $pluginCore->getInvoiceService()->get($spaceId, (int) SdkRestApi::getParam('id'));
 
-$service = new TransactionInvoiceService($client);
-$transactionInvoice = $service->read($spaceId, SdkRestApi::getParam('id'));
+// The plugin needs the transaction's state only to decide what an invoice that is not
+// applicable means for the payment.
+$transaction = null;
+if ($invoice->state === State::NOT_APPLICABLE && $invoice->linkedTransactionId !== null) {
+    $transaction = $pluginCore->getTransactionService()->getTransaction($spaceId, $invoice->linkedTransactionId);
+}
 
-return WalleeSdkHelper::convertData($transactionInvoice);
+return WalleeResultMapper::invoice($invoice, $transaction);

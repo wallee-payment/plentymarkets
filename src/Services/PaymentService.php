@@ -35,9 +35,9 @@ class PaymentService
 
     /**
      *
-     * @var WalleeSdkService
+     * @var PluginCoreService
      */
-    private $sdkService;
+    private $pluginCoreService;
 
     /**
      *
@@ -126,7 +126,7 @@ class PaymentService
     /**
      * Constructor.
      *
-     * @param WalleeSdkService $sdkService
+     * @param PluginCoreService $pluginCoreService
      * @param ConfigRepository $config
      * @param ItemRepositoryContract $itemRepository
      * @param VariationRepositoryContract $variationRepository
@@ -142,9 +142,9 @@ class PaymentService
      * @param OrderHelper $orderHelper
      * @param OrderRepositoryContract $orderRepository
      */
-    public function __construct(WalleeSdkService $sdkService, ConfigRepository $config, ItemRepositoryContract $itemRepository, VariationRepositoryContract $variationRepository, VariationPropertyValueRepositoryContract $variationPropertyValueRepository, PropertyNameRepositoryContract $propertyNameRepository, PropertyGroupNameRepositoryContract $propertyGroupNameRepository, PropertySelectionRepositoryContract $propertySelectionRepository, FrontendSessionStorageFactoryContract $session, AddressRepositoryContract $addressRepository, CountryRepositoryContract $countryRepository, WebstoreHelper $webstoreHelper, PaymentHelper $paymentHelper, OrderHelper $orderHelper, OrderRepositoryContract $orderRepository)
+    public function __construct(PluginCoreService $pluginCoreService, ConfigRepository $config, ItemRepositoryContract $itemRepository, VariationRepositoryContract $variationRepository, VariationPropertyValueRepositoryContract $variationPropertyValueRepository, PropertyNameRepositoryContract $propertyNameRepository, PropertyGroupNameRepositoryContract $propertyGroupNameRepository, PropertySelectionRepositoryContract $propertySelectionRepository, FrontendSessionStorageFactoryContract $session, AddressRepositoryContract $addressRepository, CountryRepositoryContract $countryRepository, WebstoreHelper $webstoreHelper, PaymentHelper $paymentHelper, OrderHelper $orderHelper, OrderRepositoryContract $orderRepository)
     {
-        $this->sdkService = $sdkService;
+        $this->pluginCoreService = $pluginCoreService;
         $this->config = $config;
         $this->itemRepository = $itemRepository;
         $this->variationRepository = $variationRepository;
@@ -187,7 +187,7 @@ class PaymentService
         $webstoreHelper = pluginApp(\Plenty\Modules\Helper\Services\WebstoreHelper::class);
         /** @var \Plenty\Modules\System\Models\WebstoreConfiguration $webstoreConfig */
         $webstoreConfig = $webstoreHelper->getCurrentWebstoreConfiguration();
-        $this->sdkService->call('createWebhook', [
+        $this->pluginCoreService->call('createWebhook', [
             'storeId' => $webstoreConfig->webstoreId,
             'notificationUrl' => $webstoreConfig->domainSsl . '/rest/v1/wallee/update-transaction' . ($this->config->get('plenty.system.info.urlTrailingSlash', 0) == 2 ? '/' : ''),
         ]);
@@ -261,7 +261,7 @@ class PaymentService
             $this->session->getPlugin()->unsetKey('walleeTransactionId');
 
             try {
-                $transaction = $this->sdkService->call('createTransactionFromBasket', $parameters);
+                $transaction = $this->pluginCoreService->call('createTransactionFromBasket', $parameters);
 
                 if (is_array($transaction) && isset($transaction['error']) && $transaction['error']) {
                     $this->getLogger(__METHOD__)->error('wallee::BasketTransactionError', $transaction);
@@ -293,7 +293,7 @@ class PaymentService
             $isFetchPossiblePaymentMethodsEnabled = $this->config->get('wallee.enable_payment_fetch');
 
             if ($isFetchPossiblePaymentMethodsEnabled == "true") {
-                $hasPossiblePaymentMethods = $this->sdkService->call('hasPossiblePaymentMethods', [
+                $hasPossiblePaymentMethods = $this->pluginCoreService->call('hasPossiblePaymentMethods', [
                     'transactionId' => $transaction['id']
                 ]);
                 if (! $hasPossiblePaymentMethods) {
@@ -305,7 +305,7 @@ class PaymentService
                 }
             }
 
-            $paymentPageUrl = $this->sdkService->call('buildPaymentPageUrl', [
+            $paymentPageUrl = $this->pluginCoreService->call('buildPaymentPageUrl', [
                 'id' => $transaction['id']
             ]);
 
@@ -370,11 +370,11 @@ class PaymentService
             'checkoutUrl' => $this->getFailedUrl($order)
         ];
 
-        $existingTransaction = $this->sdkService->call('getTransactionByMerchantReference', [
+        $existingTransaction = $this->pluginCoreService->call('getTransactionByMerchantReference', [
             'merchantReference' => $order->id
         ]);
 
-        if (is_array($existingTransaction) && $existingTransaction['error']) {
+        if (is_array($existingTransaction) && ! empty($existingTransaction['error'])) {
             $this->getLogger(__METHOD__)->error('wallee::ExistingTransactionsError', $existingTransaction);
             return [
                 'transactionId' => $transactionId,
@@ -404,9 +404,9 @@ class PaymentService
             }
         }
 
-        $transaction = $this->sdkService->call('createTransactionFromOrder', $parameters);
+        $transaction = $this->pluginCoreService->call('createTransactionFromOrder', $parameters);
 
-        if (is_array($transaction) && $transaction['error']) {
+        if (is_array($transaction) && ! empty($transaction['error'])) {
             $this->getLogger(__METHOD__)->error('wallee::TransactionError', $transaction);
             return [
                 'transactionId' => $transactionId,
@@ -427,7 +427,7 @@ class PaymentService
         $isFetchPossiblePaymentMethodsEnabled = $this->config->get('wallee.enable_payment_fetch');
 
         if ($isFetchPossiblePaymentMethodsEnabled == "true") {
-            $hasPossiblePaymentMethods = $this->sdkService->call('hasPossiblePaymentMethods', [
+            $hasPossiblePaymentMethods = $this->pluginCoreService->call('hasPossiblePaymentMethods', [
                 'transactionId' => $transaction['id']
             ]);
             if (! $hasPossiblePaymentMethods) {
@@ -439,7 +439,7 @@ class PaymentService
             }
         }
 
-        $paymentPageUrl = $this->sdkService->call('buildPaymentPageUrl', [
+        $paymentPageUrl = $this->pluginCoreService->call('buildPaymentPageUrl', [
             'id' => $transaction['id']
         ]);
 
@@ -989,13 +989,13 @@ class PaymentService
             'order' => $order
         ]);
         try {
-            $refund = $this->sdkService->call('createRefund', [
+            $refund = $this->pluginCoreService->call('createRefund', [
                 'transactionId' => $transactionId,
                 'refundOrder' => $refundOrder,
                 'order' => $order
             ]);
 
-            if (is_array($refund) && $refund['error']) {
+            if (is_array($refund) && ! empty($refund['error'])) {
                 throw new \Exception($refund['error_msg']);
             }
 
@@ -1006,7 +1006,14 @@ class PaymentService
                 'statusId' => $this->getRefundSuccessfulStatus()
             ], $refundOrder->id);
         } catch (\Exception $e) {
-            $this->getLogger(__METHOD__)->error('The refund failed.', $e);
+            $this->getLogger(__METHOD__)->error('The refund failed.', [
+                'transactionId' => $transactionId,
+                'refundOrderId' => $refundOrder->id,
+                'exceptionClass' => get_class($e),
+                'message' => $e->getMessage(),
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
+            ]);
 
             $this->orderRepository->updateOrder([
                 'statusId' => $this->getRefundFailedStatus()
