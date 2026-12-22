@@ -189,7 +189,7 @@ final class WalleeTransactionContextBuilder
         $context->autoConfirmationEnabled = false;
         $context->chargeRetryEnabled = false;
         $context->customersPresence = CustomersPresence::VIRTUAL_PRESENT;
-        $context->metaData = ['plentyPaymentMethodId' => (int) $paymentMethod['id']];
+        $context->metaData = ['plentyPaymentMethodId' => (string) (int) $paymentMethod['id']];
         $context->allowedPaymentMethodConfigurations = $this->allowedPaymentMethodConfigurations((int) $paymentMethod['paymentKey']);
 
         $language = $this->ietfLanguage((string) SdkRestApi::getParam('language'));

@@ -43,8 +43,8 @@ $listen(WebhookListener::TRANSACTION_INVOICE, [InvoiceState::NOT_APPLICABLE, Inv
 $listen(WebhookListener::REFUND, [RefundState::SUCCESSFUL, RefundState::FAILED]);
 
 // The name is unique per store, so a store whose notification URL moved (e.g. to /rest/v1/ in
-// a plugin update) has its URL updated in place and keeps its listeners. Listeners created
-// here send signed payloads, PluginCore's default; existing ones keep their portal setting.
+// a plugin update) has its URL updated in place and keeps its listeners. Whether a listener
+// sends signed payloads is set in the portal: the API cannot set it when creating one.
 $webhookService->synchronizeWebhooks($spaceId, $notificationUrl, $name, $registry, matchUrlByName: true);
 
 return true;
