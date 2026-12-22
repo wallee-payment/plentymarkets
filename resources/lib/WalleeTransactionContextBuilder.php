@@ -4,7 +4,7 @@ use Wallee\PluginCore\Address\Address;
 use Wallee\PluginCore\Customer\CompanyDetails;
 use Wallee\PluginCore\Customer\Gender;
 use Wallee\PluginCore\Customer\PersonalDetails;
-use Wallee\PluginCore\GlobalData\Currency\CurrencyRoundingService;
+use Wallee\PluginCore\GlobalData\Currency\CurrencyCode;
 use Wallee\PluginCore\LineItem\LineItem;
 use Wallee\PluginCore\LineItem\LineItemAttribute;
 use Wallee\PluginCore\LineItem\LineItemAttributeCollection;
@@ -47,7 +47,7 @@ final class WalleeTransactionContextBuilder
     {
         $order = SdkRestApi::getParam('order');
         $orderAmount = self::foreignCurrencyAmount($order['amounts']);
-        $currency = $orderAmount['currency'];
+        $currency = new CurrencyCode((string) $orderAmount['currency']);
         $netPrices = (bool) $orderAmount['isNet'];
         $itemAttributes = SdkRestApi::getParam('itemAttributes') ?: [];
         $itemIdsByOrderItemId = SdkRestApi::getParam('itemIdsByOrderItemId');
@@ -104,7 +104,7 @@ final class WalleeTransactionContextBuilder
     public function fromBasket(): TransactionContext
     {
         $basket = SdkRestApi::getParam('basket');
-        $currency = $basket['currency'];
+        $currency = new CurrencyCode((string) $basket['currency']);
         $netPrices = $basket['basketAmountNet'] == $basket['basketAmount'];
 
         $lineItems = [];
@@ -172,7 +172,7 @@ final class WalleeTransactionContextBuilder
         return $transaction;
     }
 
-    private function context(string $currency, ?string $customerId, string $merchantReference, LineItemCollection $lineItems, float $total): TransactionContext
+    private function context(CurrencyCode $currency, ?string $customerId, string $merchantReference, LineItemCollection $lineItems, float $total): TransactionContext
     {
         $paymentMethod = SdkRestApi::getParam('paymentMethod');
         $transactionId = SdkRestApi::getParam('transactionId');
@@ -240,7 +240,7 @@ final class WalleeTransactionContextBuilder
         return $ids;
     }
 
-    private function orderLineItem(array $orderItem, string $uniqueId, string $sku, string $type, bool $netPrices, string $currency, array $attributes, bool $shippingRequired): LineItem
+    private function orderLineItem(array $orderItem, string $uniqueId, string $sku, string $type, bool $netPrices, CurrencyCode $currency, array $attributes, bool $shippingRequired): LineItem
     {
         $amount = self::foreignCurrencyAmount($orderItem['amounts']);
         $unitPrice = $netPrices ? $amount['priceNet'] : $amount['priceGross'];
@@ -284,14 +284,14 @@ final class WalleeTransactionContextBuilder
         return $result;
     }
 
-    private static function lineItem(string $uniqueId, string $sku, string $name, int $quantity, float $amount, string $type, string $currency, bool $shippingRequired): LineItem
+    private static function lineItem(string $uniqueId, string $sku, string $name, int $quantity, float $amount, string $type, CurrencyCode $currency, bool $shippingRequired): LineItem
     {
         $lineItem = new LineItem();
         $lineItem->uniqueId = $uniqueId;
         $lineItem->sku = $sku;
         $lineItem->name = $name;
         $lineItem->quantity = $quantity;
-        $lineItem->amountIncludingTax = CurrencyRoundingService::round($amount, $currency);
+        $lineItem->amountIncludingTax = $currency->round($amount);
         $lineItem->unitPriceIncludingTax = $quantity != 0 ? $lineItem->amountIncludingTax / $quantity : 0.0;
         $lineItem->type = $type;
         $lineItem->shippingRequired = $shippingRequired;
@@ -305,7 +305,7 @@ final class WalleeTransactionContextBuilder
      * PluginCore balances only small rounding differences (10 minor units by default), so the
      * plugin keeps adding its own adjustment as before.
      */
-    private static function withAdjustment(array $lineItems, float $total, string $currency): LineItemCollection
+    private static function withAdjustment(array $lineItems, float $total, CurrencyCode $currency): LineItemCollection
     {
         $lineItemTotal = 0.0;
         foreach ($lineItems as $lineItem) {
@@ -313,7 +313,7 @@ final class WalleeTransactionContextBuilder
         }
 
         $difference = $total - $lineItemTotal;
-        if (CurrencyRoundingService::round($lineItemTotal, $currency) > CurrencyRoundingService::round($total, $currency)) {
+        if ($currency->round($lineItemTotal) > $currency->round($total)) {
             $lineItems[] = self::lineItem('adjustment', 'adjustment', 'Adjustment', 1, $difference, LineItem::TYPE_DISCOUNT, $currency, false);
         } elseif ($lineItemTotal < $total) {
             $lineItems[] = self::lineItem('adjustment', 'adjustment', 'Adjustment', 1, $difference, LineItem::TYPE_FEE, $currency, false);

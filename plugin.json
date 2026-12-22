@@ -41,7 +41,7 @@
 	},
 	"dependencies": {
 		"wallee/sdk": "4.9.3",
-		"wallee/plugin-core": "0.1.14"
+		"wallee/plugin-core": "0.1.15"
 	},
 	"runOnBuild": [
 		"Wallee\\Migrations\\CreatePaymentMethods",

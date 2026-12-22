@@ -182,6 +182,7 @@ final class WalleePluginCore
         return $this->transactionService ??= new TransactionService(
             new TransactionGateway($this->sdkProvider, $this->logger, $this->settings),
             new LineItemConsistencyService($this->settings, $this->logger),
+            $this->settings,
             $this->logger,
         );
     }
@@ -246,7 +247,7 @@ final class WalleeResultMapper
             'version' => $transaction->version,
             'state' => $transaction->state->value,
             'linkedSpaceId' => $transaction->spaceId,
-            'currency' => $transaction->currency,
+            'currency' => $transaction->currency?->value,
             'merchantReference' => $transaction->merchantReference,
             'metaData' => $transaction->metaData ?: null,
             'authorizationAmount' => $transaction->authorizedAmount,
@@ -264,7 +265,7 @@ final class WalleeResultMapper
             'amount' => $refund->amount,
             'externalId' => $refund->externalId,
             'createdOn' => self::date($refund->createdOn),
-            'transaction' => self::withoutNulls(['id' => $refund->transactionId, 'currency' => $refund->currency]),
+            'transaction' => self::withoutNulls(['id' => $refund->transactionId, 'currency' => $refund->currency?->value]),
         ]);
     }
 

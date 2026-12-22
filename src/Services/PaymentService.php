@@ -999,8 +999,12 @@ class PaymentService
                 throw new \Exception($refund['error_msg']);
             }
 
-            $payment = $this->paymentHelper->createRefundPlentyPayment($refund);
-            $this->paymentHelper->assignPlentyPaymentToPlentyOrder($payment, $refundOrder->id);
+            // Refunding the same order or credit note again returns the existing refund, which
+            // must not be booked twice.
+            if (! $this->paymentHelper->isRefundBooked($refund['id'])) {
+                $payment = $this->paymentHelper->createRefundPlentyPayment($refund);
+                $this->paymentHelper->assignPlentyPaymentToPlentyOrder($payment, $refundOrder->id);
+            }
 
             $this->orderRepository->updateOrder([
                 'statusId' => $this->getRefundSuccessfulStatus()

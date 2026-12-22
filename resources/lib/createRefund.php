@@ -1,6 +1,6 @@
 <?php
 
-use Wallee\PluginCore\GlobalData\Currency\CurrencyRoundingService;
+use Wallee\PluginCore\GlobalData\Currency\CurrencyCode;
 use Wallee\PluginCore\Refund\Exception\InvalidRefundException;
 use Wallee\PluginCore\Refund\LineItem\RefundLineItem;
 use Wallee\PluginCore\Refund\LineItem\RefundLineItemCollection;
@@ -10,8 +10,8 @@ use Wallee\PluginCore\Refund\Type;
 require_once __DIR__ . '/WalleePluginCore.php';
 
 /**
- * The line item reductions of a credit note: whole units, or a unit price reduction when the
- * credit note item is cheaper than the ordered one.
+ * The refund lines of a credit note: the returned units at the price paid, or the credit note's
+ * own amount when its item is cheaper than the ordered one.
  *
  * @return list<RefundLineItem>
  */
@@ -30,7 +30,7 @@ function creditNoteReductions(array $refundOrder, array $orderItems, bool $isNet
             continue; // bundles, gift cards, gift wrap, ... are not sent as reductions
         }
 
-        $unitPriceReduction = 0.0;
+        $amount = null; // PluginCore refunds the returned units at the price paid
         $orderItemId = $item['references'][0]['referenceOrderItemId'] ?? null;
         if ($orderItemId && $item['quantity'] != 0 && isset($orderItems[$orderItemId]) && $orderItems[$orderItemId]['quantity'] != 0) {
             $orderItem = $orderItems[$orderItemId];
@@ -38,14 +38,14 @@ function creditNoteReductions(array $refundOrder, array $orderItems, bool $isNet
             $orderItemUnitPrice = round($orderItem['amounts'][0][$price] / $orderItem['quantity'], 2);
             $itemUnitPrice = round($item['amounts'][0][$price] / $item['quantity'], 2);
             if ($orderItemUnitPrice > $itemUnitPrice) {
-                $unitPriceReduction = $itemUnitPrice;
+                $amount = $itemUnitPrice * $item['quantity'];
             }
         }
 
         $reductions[] = new RefundLineItem(
             (string) ($uniqueIds[$item['typeId']] ?? $item['itemVariationId']),
-            $unitPriceReduction == 0 ? (float) $item['quantity'] : 0.0,
-            (float) $unitPriceReduction,
+            (float) $item['quantity'],
+            $amount,
         );
     }
     return $reductions;
@@ -61,8 +61,8 @@ foreach ($order['orderItems'] as $orderItem) {
     $orderItems[$orderItem['id']] = $orderItem;
 }
 $isNet = (bool) ($order['amounts'][0]['isNet'] ?? false);
-$currency = (string) ($order['amounts'][0]['currency'] ?? '');
-$amount = CurrencyRoundingService::round((float) ($isNet ? $refundOrder['amounts'][0]['netTotal'] : $refundOrder['amounts'][0]['grossTotal']), $currency);
+$currency = new CurrencyCode((string) ($order['amounts'][0]['currency'] ?? ''));
+$amount = $currency->round((float) ($isNet ? $refundOrder['amounts'][0]['netTotal'] : $refundOrder['amounts'][0]['grossTotal']));
 
 // The credit note's total is what the customer gets back, so the amount wins: when the credit
 // note's items do not add up to it (a changed price, a refunded fee that is not an item, ...),
@@ -73,8 +73,8 @@ $context = new RefundContext(
     $amount,
     (string) $refundOrder['id'],
     Type::MERCHANT_INITIATED_ONLINE,
-    new RefundLineItemCollection(...creditNoteReductions($refundOrder, $orderItems, $isNet)),
     (string) $refundOrder['id'],
+    new RefundLineItemCollection(...creditNoteReductions($refundOrder, $orderItems, $isNet)),
     allowAmountOnlyFallback: true,
 );
 
@@ -93,7 +93,7 @@ try {
 // falling back to the order's when the API does not report it, and on the order's payment
 // method, which the refund does not carry.
 $result = WalleeResultMapper::refund($refund);
-$result['transaction'] += ['currency' => $currency];
+$result['transaction'] += ['currency' => $currency->value];
 $result['transaction']['metaData'] = ['plentyPaymentMethodId' => (int) ($order['methodOfPaymentId'] ?? 0)];
 
 return $result;

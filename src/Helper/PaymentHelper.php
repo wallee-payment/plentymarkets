@@ -229,6 +229,21 @@ class PaymentHelper
     }
 
     /**
+     * Whether plentymarkets already has a payment for the given refund.
+     *
+     * @param int $refundId
+     * @return bool
+     */
+    public function isRefundBooked($refundId): bool
+    {
+        foreach ($this->paymentRepository->getPaymentsByPropertyTypeAndValue(PaymentProperty::TYPE_REFUND_ID, $refundId) as $payment) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
      * Updates the status of matching plentymarkets payments based on transaction state.
      * If no matching payment is found, a warning is logged to help diagnose webhook delivery mismatches.
      *
