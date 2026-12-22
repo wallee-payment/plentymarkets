@@ -25,6 +25,19 @@ use Wallee\PluginCore\Transaction\Invoice\InvoiceService;
 use Wallee\PluginCore\Transaction\TransactionService;
 use Wallee\PluginCore\Webhook\WebhookService;
 
+// PluginCore is shipped with the plugin, in plugin-core/, where the build puts it (see
+// wpm.settings.yml). Its SDK is installed by plentymarkets, from the dependencies of plugin.json.
+spl_autoload_register(static function (string $class): void {
+    $prefix = 'Wallee\\PluginCore\\';
+    if (strncmp($class, $prefix, strlen($prefix)) !== 0) {
+        return;
+    }
+    $file = __DIR__ . '/plugin-core/src/' . str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
+    if (is_file($file)) {
+        require $file;
+    }
+}, true, true);
+
 /**
  * PluginCore's settings, read from the parameters PluginCoreService adds to
  * every lib call.
