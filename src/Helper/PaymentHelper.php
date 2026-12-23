@@ -201,14 +201,15 @@ class PaymentHelper
      * Create a payment in plentymarkets for a refund.
      *
      * @param array $refund
+     * @param int $mopId The payment method of the payment that is refunded.
      * @return Payment
      */
-    public function createRefundPlentyPayment($refund)
+    public function createRefundPlentyPayment($refund, $mopId)
     {
         /** @var Payment $payment */
         $payment = pluginApp(\Plenty\Modules\Payment\Models\Payment::class);
 
-        $payment->mopId = (int) $refund['transaction']['metaData']['plentyPaymentMethodId'];
+        $payment->mopId = (int) $mopId;
         $payment->transactionType = Payment::TRANSACTION_TYPE_BOOKED_POSTING;
         $payment->status = $this->mapRefundState($refund['state']);
         $payment->currency = $refund['transaction']['currency'];

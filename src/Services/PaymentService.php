@@ -979,9 +979,11 @@ class PaymentService
     /**
      *
      * @param number $transactionId
+     * @param Order $refundOrder
      * @param Order $order
+     * @param int $mopId The payment method of the payment that is refunded.
      */
-    public function refund($transactionId, Order $refundOrder, Order $order)
+    public function refund($transactionId, Order $refundOrder, Order $order, $mopId)
     {
         $this->getLogger(__METHOD__)->debug('wallee:RefundOrder', [
             'transactionId' => $transactionId,
@@ -1002,7 +1004,7 @@ class PaymentService
             // Refunding the same order or credit note again returns the existing refund, which
             // must not be booked twice.
             if (! $this->paymentHelper->isRefundBooked($refund['id'])) {
-                $payment = $this->paymentHelper->createRefundPlentyPayment($refund);
+                $payment = $this->paymentHelper->createRefundPlentyPayment($refund, $mopId);
                 $this->paymentHelper->assignPlentyPaymentToPlentyOrder($payment, $refundOrder->id);
             }
 

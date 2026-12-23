@@ -26,6 +26,10 @@ class WalleeRouteServiceProvider extends RouteServiceProvider
         // Define local variables for repeated route prefixes, controller namespaces,
         // and webhook endpoints to simplify maintenance and avoid redundancy.
         $defaultPrefix = 'wallee/';
+        // TEMPORARY TEST CODE
+        $router->post('rest/storefront/wallee/express-test', 'Wallee\Controllers\ExpressProbeController@run');
+        $router->post('rest/v1/wallee/express-test-callback', 'Wallee\Controllers\ExpressProbeController@callback');
+        $router->post('rest/v1/wallee/express-test-callback/', 'Wallee\Controllers\ExpressProbeController@callback');
         $notificationController = 'Wallee\Controllers\PaymentNotificationController@';
         $processController = 'Wallee\Controllers\PaymentProcessController@';
         $storefrontPrefix = 'rest/storefront/wallee/';

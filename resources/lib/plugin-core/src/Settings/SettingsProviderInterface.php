@@ -68,4 +68,13 @@ interface SettingsProviderInterface
      * Required: Settings::getUserId() throws when it is empty.
      */
     public function getUserId(): ?int;
+
+    /**
+     * Whether the merchant has switched Express Checkout on.
+     *
+     * Implementations should return null to use the default, which is off: Express Checkout
+     * is an opt-in feature, and a shop that has not configured it must render no wallet widget
+     * and create no session.
+     */
+    public function isExpressCheckoutEnabled(): ?bool;
 }

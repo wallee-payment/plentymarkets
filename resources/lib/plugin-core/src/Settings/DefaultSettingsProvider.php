@@ -56,4 +56,10 @@ abstract class DefaultSettingsProvider implements SettingsProviderInterface
         // Return null to let the Settings class apply its default
         return null;
     }
+
+    public function isExpressCheckoutEnabled(): ?bool
+    {
+        // Return null to let the Settings class default to FALSE
+        return null;
+    }
 }

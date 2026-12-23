@@ -106,6 +106,11 @@ class WalleeServiceProvider extends ServiceProvider
         $this->registerPaymentMethod($payContainer, 1864086284619, KlarnaPayLaterPaymentMethod::class);
         $this->registerPaymentMethod($payContainer, 1864086284016, KlarnaSliceItPaymentMethod::class);
 
+        $payContainer->register('wallee::' . \Wallee\Methods\ExpressCheckoutPaymentMethod::PAYMENT_KEY, \Wallee\Methods\ExpressCheckoutPaymentMethod::class, [
+            AfterBasketChanged::class,
+            AfterBasketCreate::class
+        ]);
+
         // Register Refund Event Procedure
         $eventProceduresService->registerProcedure('plentyWallee', ProcedureEntry::PROCEDURE_GROUP_ORDER, [
             'de' => 'Rückzahlung der wallee-Zahlung',
