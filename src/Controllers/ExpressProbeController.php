@@ -37,6 +37,8 @@ class ExpressProbeController extends Controller
             switch ((string) $request->input('action')) {
                 case 'quotes':
                     return $this->json($service->quotes($variationId));
+                case 'countries':
+                    return $this->json($service->countries($variationId));
                 case 'switch':
                     return $this->json($service->switchBasket($iso, $option['id']));
                 case 'order':

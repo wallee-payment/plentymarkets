@@ -136,6 +136,71 @@ class ExpressProbeService
     }
 
     /**
+     * Two ways to get the delivery options of every country, because plentymarkets ignores the
+     * country passed to getLastWeightedPresetCombinations() and uses the basket's.
+     */
+    public function countries(int $variationId): array
+    {
+        $basket = $this->fillBasket($variationId);
+        $before = $this->snapshot($basket);
+        $isos = [];
+        foreach ($this->countryRepository->getActiveCountriesList() as $country) {
+            $isos[(int) $country->id] = $country->isoCode2;
+        }
+
+        // 1. Only on the object in memory: the customer's basket is not touched.
+        $start = microtime(true);
+        $memory = [];
+        try {
+            foreach ($isos as $id => $iso) {
+                $basket->shippingCountryId = $id;
+                $memory[$iso] = ['options' => $this->optionsOf($basket, $id)];
+            }
+        } finally {
+            $basket->shippingCountryId = $before['countryId'];
+        }
+        $memoryTime = (int) round((microtime(true) - $start) * 1000);
+        $memoryAfter = $this->snapshot($this->basketService->getBasket());
+
+        // 2. Really switch the basket, and switch it back.
+        $start = microtime(true);
+        $switched = [];
+        try {
+            foreach ($isos as $id => $iso) {
+                $this->checkoutService->setShippingCountryId($id);
+                $current = $this->basketService->getBasket();
+                $switched[$iso] = ['options' => $this->optionsOf($current, $id), 'items' => $this->snapshot($current)['items']];
+            }
+        } finally {
+            $this->checkoutService->setShippingCountryId($before['countryId']);
+            $this->checkoutService->setShippingProfileId($before['profileId'], true);
+        }
+        $switchedTime = (int) round((microtime(true) - $start) * 1000);
+
+        return [
+            'before' => $before,
+            'memory' => ['milliseconds' => $memoryTime, 'after' => $memoryAfter, 'countries' => $memory],
+            'switch' => ['milliseconds' => $switchedTime, 'after' => $this->snapshot($this->basketService->getBasket()), 'countries' => $switched]
+        ];
+    }
+
+    private function optionsOf(Basket $basket, int $countryId): array
+    {
+        $options = [];
+        $profiles = $this->shippingPresetRepository->getLastWeightedPresetCombinations($basket, (int) $this->contactRepository->getContactClassId(), [
+            'countryId' => $countryId,
+            'webstoreId' => $this->webstoreHelper->getCurrentWebstoreConfiguration()->webstoreId,
+            'skipCheckForMethodOfPaymentId' => true
+        ]);
+        foreach ($profiles as $profile) {
+            if (isset($profile['shippingAmount'])) {
+                $options[] = ['id' => (int) $profile['parcelServicePresetId'], 'amount' => round((float) $profile['shippingAmount'], 2)];
+            }
+        }
+        return $options;
+    }
+
+    /**
      * Switches the basket to a country and delivery option.
      */
     public function switchBasket(string $iso, int $profileId): array
