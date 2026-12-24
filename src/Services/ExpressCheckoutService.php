@@ -7,7 +7,6 @@ use IO\Services\CheckoutService;
 use IO\Services\CustomerService;
 use IO\Services\OrderService;
 use Plenty\Modules\Authorization\Services\AuthHelper;
-use Plenty\Modules\Basket\Contracts\BasketItemRepositoryContract;
 use Plenty\Modules\Basket\Models\Basket;
 use Plenty\Modules\Frontend\Contracts\CurrencyExchangeRepositoryContract;
 use Plenty\Modules\Frontend\Session\Storage\Contracts\FrontendSessionStorageFactoryContract;
@@ -84,8 +83,6 @@ class ExpressCheckoutService
 
     private $basketService;
 
-    private $basketItemRepository;
-
     private $checkoutService;
 
     private $customerService;
@@ -120,7 +117,6 @@ class ExpressCheckoutService
         SessionStorageRepositoryContract $sessionStorage,
         WebstoreHelper $webstoreHelper,
         BasketService $basketService,
-        BasketItemRepositoryContract $basketItemRepository,
         CheckoutService $checkoutService,
         CustomerService $customerService,
         ContactRepositoryContract $contactRepository,
@@ -144,7 +140,6 @@ class ExpressCheckoutService
         $this->sessionStorage = $sessionStorage;
         $this->webstoreHelper = $webstoreHelper;
         $this->basketService = $basketService;
-        $this->basketItemRepository = $basketItemRepository;
         $this->checkoutService = $checkoutService;
         $this->customerService = $customerService;
         $this->contactRepository = $contactRepository;
@@ -346,6 +341,23 @@ class ExpressCheckoutService
         $this->sessionRepository->save($session);
 
         $this->payOrder($session, $approval['fingerprint']);
+        if ($session->status !== ExpressCheckoutSession::STATUS_FAILED) {
+            $this->emptyBasket();
+        }
+    }
+
+    /**
+     * Empties the basket like the shop does on the ExecutePayment event, which Express Checkout
+     * does not trigger.
+     */
+    private function emptyBasket()
+    {
+        try {
+            $this->basketService->deleteBasket();
+            $this->customerService->resetGuestAddresses();
+        } catch (\Throwable $e) {
+            $this->getLogger(__METHOD__)->error('Wallee::ExpressBasketNotEmptied', ['message' => $e->getMessage()]);
+        }
     }
 
     /**
@@ -536,26 +548,17 @@ class ExpressCheckoutService
     }
 
     /**
-     * Cancels an order that was not charged and puts its items back into the basket.
+     * Cancels an order that was not charged. Its items are still in the basket.
      *
      * @param int $orderId
      */
     private function cancelOrder(int $orderId)
     {
         try {
-            $order = $this->loadOrder($orderId);
             $orderRepository = $this->orderRepository;
             $this->unguarded(function () use ($orderRepository, $orderId) {
                 return $orderRepository->updateOrder(['statusId' => self::ORDER_STATUS_CANCELLED], $orderId);
             });
-            foreach ($order->orderItems as $orderItem) {
-                if ($orderItem->typeId == 1) {
-                    $this->basketItemRepository->addBasketItem([
-                        'variationId' => $orderItem->itemVariationId,
-                        'quantity' => $orderItem->quantity
-                    ]);
-                }
-            }
         } catch (\Throwable $e) {
             $this->getLogger(__METHOD__)->error('Wallee::ExpressOrderCancellationFailed', [
                 'orderId' => $orderId,
