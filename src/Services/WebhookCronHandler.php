@@ -7,6 +7,7 @@ use Plenty\Plugin\Log\Loggable;
 use Wallee\Contracts\WebhookRepositoryContract;
 use Wallee\Helper\PaymentHelper;
 use Wallee\Models\Webhook;
+use Wallee\Repositories\ExpressCheckoutSessionRepository;
 
 class WebhookCronHandler extends CronHandler
 {
@@ -69,6 +70,14 @@ class WebhookCronHandler extends CronHandler
             $this->paymentService->createWebhook();
         } catch (\Throwable $e) {
             $this->getLogger(__METHOD__)->error('Wallee::CronWebhookEnsureFailed', [
+                'message' => $e->getMessage(),
+            ]);
+        }
+
+        try {
+            pluginApp(ExpressCheckoutSessionRepository::class)->deleteOlderThan(time() - (7 * 24 * 60 * 60));
+        } catch (\Throwable $e) {
+            $this->getLogger(__METHOD__)->error('Wallee::ExpressSessionCleanupFailed', [
                 'message' => $e->getMessage(),
             ]);
         }

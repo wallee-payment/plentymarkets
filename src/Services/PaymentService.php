@@ -189,8 +189,40 @@ class PaymentService
         $webstoreConfig = $webstoreHelper->getCurrentWebstoreConfiguration();
         $this->pluginCoreService->call('createWebhook', [
             'storeId' => $webstoreConfig->webstoreId,
-            'notificationUrl' => $webstoreConfig->domainSsl . '/rest/v1/wallee/update-transaction' . ($this->config->get('plenty.system.info.urlTrailingSlash', 0) == 2 ? '/' : ''),
+            'notificationUrl' => $this->getRestUrl('update-transaction'),
         ]);
+    }
+
+    /**
+     * Returns the public URL of an endpoint that the Portal calls.
+     *
+     * @param string $endpoint
+     * @return string
+     */
+    public function getRestUrl(string $endpoint): string
+    {
+        $domain = pluginApp(\Plenty\Modules\Helper\Services\WebstoreHelper::class)->getCurrentWebstoreConfiguration()->domainSsl;
+
+        return $domain . '/rest/v1/wallee/' . $endpoint . ($this->config->get('plenty.system.info.urlTrailingSlash', 0) == 2 ? '/' : '');
+    }
+
+    /**
+     * Returns the URL of a PWA page in the customer's language, null when the customer does not
+     * use the PWA.
+     *
+     * @param string $path
+     * @return string|null
+     */
+    public function getPwaUrl(string $path)
+    {
+        $originUrl = $this->session->getPlugin()->getValue('walleeOriginUrl');
+        if (empty($originUrl)) {
+            return null;
+        }
+        $lang = $this->resolveLanguage();
+        $defaultLang = $this->webstoreHelper->getCurrentWebstoreConfiguration()->defaultLanguage;
+
+        return rtrim($originUrl, '/') . (($lang && $lang !== $defaultLang) ? '/' . $lang : '') . $path;
     }
 
     /**
@@ -510,7 +542,7 @@ class PaymentService
      * Drops the transaction and payment page url of the current checkout from the session,
      * so they are neither linked to the order nor redirected to.
      */
-    private function forgetCheckoutTransaction()
+    public function forgetCheckoutTransaction()
     {
         $this->session->getPlugin()->unsetKey('walleeTransactionId');
         $this->session->getPlugin()->unsetKey('walleePendingRedirectUrl');
@@ -842,7 +874,7 @@ class PaymentService
      * @param Basket $basket
      * @return array
      */
-    private function getBasketItems(Basket $basket): array
+    public function getBasketItems(Basket $basket): array
     {
         $items = [];
         /** @var BasketItem $basketItem */
@@ -907,7 +939,7 @@ class PaymentService
      *
      * @return string
      */
-    private function getSuccessUrl(?Order $order = null): string
+    public function getSuccessUrl(?Order $order = null): string
     {
         $originUrl = $this->session->getPlugin()->getValue('walleeOriginUrl');
         if ($originUrl && $order) {
@@ -927,7 +959,7 @@ class PaymentService
      *
      * @return string
      */
-    private function getFailedUrl(?Order $order = null): string
+    public function getFailedUrl(?Order $order = null): string
     {
         $originUrl = $this->session->getPlugin()->getValue('walleeOriginUrl');
         if ($originUrl) {
@@ -979,9 +1011,11 @@ class PaymentService
     /**
      *
      * @param number $transactionId
+     * @param Order $refundOrder
      * @param Order $order
+     * @param int $mopId The payment method of the payment that is refunded.
      */
-    public function refund($transactionId, Order $refundOrder, Order $order)
+    public function refund($transactionId, Order $refundOrder, Order $order, $mopId)
     {
         $this->getLogger(__METHOD__)->debug('wallee:RefundOrder', [
             'transactionId' => $transactionId,
@@ -1002,7 +1036,7 @@ class PaymentService
             // Refunding the same order or credit note again returns the existing refund, which
             // must not be booked twice.
             if (! $this->paymentHelper->isRefundBooked($refund['id'])) {
-                $payment = $this->paymentHelper->createRefundPlentyPayment($refund);
+                $payment = $this->paymentHelper->createRefundPlentyPayment($refund, $mopId);
                 $this->paymentHelper->assignPlentyPaymentToPlentyOrder($payment, $refundOrder->id);
             }
 

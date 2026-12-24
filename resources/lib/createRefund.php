@@ -90,10 +90,8 @@ try {
 }
 
 // PaymentHelper::createRefundPlentyPayment() books the refund in the currency it was made in,
-// falling back to the order's when the API does not report it, and on the order's payment
-// method, which the refund does not carry.
+// falling back to the order's when the API does not report it.
 $result = WalleeResultMapper::refund($refund);
 $result['transaction'] += ['currency' => $currency->value];
-$result['transaction']['metaData'] = ['plentyPaymentMethodId' => (int) ($order['methodOfPaymentId'] ?? 0)];
 
 return $result;

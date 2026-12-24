@@ -97,6 +97,33 @@ const config = {
               );
               return data;
             },
+            // walleeCreateExpressSession creates the Express Checkout session for the current cart
+            walleeCreateExpressSession: async (context: any) => {
+              const url = `${process.env.API_ENDPOINT}/rest/storefront/wallee/express-session`;
+              const { data } = await context.client.post(
+                url,
+                {},
+                {
+                  headers: { cookie: context.req?.headers?.cookie || '' },
+                },
+              );
+              return data;
+            },
+            // walleeCompleteExpressCheckout places and pays the order once the wallet has approved it
+            walleeCompleteExpressCheckout: async (
+              context: any,
+              params: { sessionUuid: string },
+            ) => {
+              const url = `${process.env.API_ENDPOINT}/rest/storefront/wallee/express-complete`;
+              const { data } = await context.client.post(
+                url,
+                { sessionUuid: params.sessionUuid },
+                {
+                  headers: { cookie: context.req?.headers?.cookie || '' },
+                },
+              );
+              return data;
+            },
             // walleeGetTransactionFailure fetches the user-facing decline message for a failed transaction
             walleeGetTransactionFailure: async (
               context: any,

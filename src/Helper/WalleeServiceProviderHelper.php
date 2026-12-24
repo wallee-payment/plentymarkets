@@ -10,6 +10,7 @@ use Plenty\Plugin\Events\Dispatcher;
 use Plenty\Plugin\Http\Request;
 use Plenty\Plugin\Log\Loggable;
 use Wallee\Helper\PaymentHelper;
+use Wallee\Methods\ExpressCheckoutPaymentMethod;
 use Wallee\Services\PaymentService;
 use Plenty\Modules\Order\Events\OrderCreated;
 
@@ -159,6 +160,11 @@ class WalleeServiceProviderHelper
 
                 // CERES processes payment in ExecutePayment — nothing to do here
                 if (!$this->isPwaContext()) {
+                    return;
+                }
+
+                // ExpressCheckoutService pays the orders it places itself.
+                if (!empty($this->session->getPlugin()->getValue(ExpressCheckoutPaymentMethod::SESSION_PLACING_ORDER))) {
                     return;
                 }
 

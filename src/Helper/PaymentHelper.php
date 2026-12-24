@@ -9,11 +9,20 @@ use Plenty\Modules\Payment\Method\Contracts\PaymentMethodRepositoryContract;
 use Plenty\Modules\Payment\Models\Payment;
 use Plenty\Modules\Payment\Models\PaymentProperty;
 use Plenty\Plugin\Log\Loggable;
+use Wallee\Methods\ExpressCheckoutPaymentMethod;
+use Wallee\Models\ExpressCheckoutSession;
+use Wallee\Repositories\ExpressCheckoutSessionRepository;
 
 class PaymentHelper
 {
 
     use Loggable;
+
+    /**
+     * After this time, an Express Checkout session is not being completed any more: it allows for
+     * the time the customer spends in the wallet.
+     */
+    const EXPRESS_CHECKOUT_SECONDS = 3600;
 
     /**
      *
@@ -131,20 +140,24 @@ class PaymentHelper
      * Create a payment in plentymarkets.
      *
      * @param array $transaction
+     * @param int|null $mopId The payment method, by default the one the transaction names.
      * @return Payment
      */
-    public function createPlentyPayment($transaction)
+    public function createPlentyPayment($transaction, $mopId = null)
     {
         /** @var Payment $payment */
         $payment = pluginApp(\Plenty\Modules\Payment\Models\Payment::class);
 
-        $payment->mopId = (int) $transaction['metaData']['plentyPaymentMethodId'];
+        $payment->mopId = (int) ($mopId ?? $transaction['metaData']['plentyPaymentMethodId']);
         $payment->transactionType = Payment::TRANSACTION_TYPE_BOOKED_POSTING;
         $payment->status = $this->mapTransactionState($transaction['state']);
         $payment->currency = $transaction['currency'];
         $payment->amount = $transaction['authorizationAmount'];
         $payment->receivedAt = $transaction['authorizedOn'];
         $payment->unaccountable = ($payment->status != Payment::STATUS_CAPTURED);
+        if ($payment->status == Payment::STATUS_CAPTURED) {
+            $payment->updateOrderPaymentStatus = true;
+        }
 
         $paymentProperty = [];
         $paymentProperty[] = $this->getPaymentProperty(PaymentProperty::TYPE_BOOKING_TEXT, 'TransactionID: ' . (string) $transaction['id']);
@@ -155,6 +168,30 @@ class PaymentHelper
         $payment = $this->paymentRepository->createPayment($payment);
 
         return $payment;
+    }
+
+    /**
+     * Books the payment of an order placed with Express Checkout, once.
+     *
+     * @param array $transaction
+     * @param int $orderId
+     */
+    public function bookExpressPayment(array $transaction, int $orderId)
+    {
+        if ($this->isTransactionBooked($transaction['id'])) {
+            return;
+        }
+        $payment = $this->createPlentyPayment($transaction, $this->getPaymentMopId(ExpressCheckoutPaymentMethod::PAYMENT_KEY));
+        $this->assignPlentyPaymentToPlentyOrder($payment, $orderId);
+    }
+
+    private function isTransactionBooked($transactionId): bool
+    {
+        foreach ($this->paymentRepository->getPaymentsByPropertyTypeAndValue(PaymentProperty::TYPE_TRANSACTION_ID, $transactionId) as $payment) {
+            return true;
+        }
+
+        return false;
     }
 
     /**
@@ -201,14 +238,15 @@ class PaymentHelper
      * Create a payment in plentymarkets for a refund.
      *
      * @param array $refund
+     * @param int $mopId The payment method of the payment that is refunded.
      * @return Payment
      */
-    public function createRefundPlentyPayment($refund)
+    public function createRefundPlentyPayment($refund, $mopId)
     {
         /** @var Payment $payment */
         $payment = pluginApp(\Plenty\Modules\Payment\Models\Payment::class);
 
-        $payment->mopId = (int) $refund['transaction']['metaData']['plentyPaymentMethodId'];
+        $payment->mopId = (int) $mopId;
         $payment->transactionType = Payment::TRANSACTION_TYPE_BOOKED_POSTING;
         $payment->status = $this->mapRefundState($refund['state']);
         $payment->currency = $refund['transaction']['currency'];
@@ -255,6 +293,17 @@ class PaymentHelper
         $payments = $this->paymentRepository->getPaymentsByPropertyTypeAndValue(PaymentProperty::TYPE_TRANSACTION_ID, $transaction['id']);
 
         if (empty($payments)) {
+            // Express Checkout books the payment after the customer was charged, which may have failed.
+            $expressSession = $this->findExpressSession($transaction);
+            if (! is_null($expressSession)) {
+                if ($expressSession->status === ExpressCheckoutSession::STATUS_ORDERED && $expressSession->createdAt > time() - self::EXPRESS_CHECKOUT_SECONDS) {
+                    // The checkout is still running and books the payment itself.
+                    return false;
+                }
+                $this->bookExpressPayment($transaction, $expressSession->orderId);
+                return true;
+            }
+
             $this->getLogger(__METHOD__)->error(
                 'Wallee::NoMatchingPaymentForWebhook',
                 [
@@ -270,6 +319,23 @@ class PaymentHelper
         $this->markPaymentsCaptured($state, $payments);
         
         return true;
+    }
+
+    /**
+     * Returns the Express Checkout session whose order the transaction pays.
+     *
+     * @param array $transaction
+     * @return ExpressCheckoutSession|null
+     */
+    private function findExpressSession(array $transaction)
+    {
+        // Only the plugin's other transactions name their payment method.
+        if (empty($transaction['merchantReference']) || ! empty($transaction['metaData']['plentyPaymentMethodId'])) {
+            return null;
+        }
+        $session = pluginApp(ExpressCheckoutSessionRepository::class)->findByOrderId((int) $transaction['merchantReference']);
+
+        return is_null($session) || $session->spaceId != $transaction['linkedSpaceId'] ? null : $session;
     }
 
     public function updateInvoice($transactionInvoice)
@@ -289,7 +355,12 @@ class PaymentHelper
             $state = Payment::STATUS_REFUSED;
         }
 
-        $payments = $this->paymentRepository->getPaymentsByPropertyTypeAndValue(PaymentProperty::TYPE_TRANSACTION_ID, $transactionInvoice['completion']['lineItemVersion']['transaction']['id']);
+        $transactionId = $transactionInvoice['completion']['lineItemVersion']['transaction']['id'];
+        $payments = $this->paymentRepository->getPaymentsByPropertyTypeAndValue(PaymentProperty::TYPE_TRANSACTION_ID, $transactionId);
+        if (empty($payments) && ! is_null(pluginApp(ExpressCheckoutSessionRepository::class)->findByTransactionId((int) $transactionId))) {
+            // The transaction's webhook books the payment first.
+            return false;
+        }
         $this->markPaymentsCaptured($state, $payments);
         
         return true;

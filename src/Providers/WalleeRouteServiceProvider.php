@@ -26,6 +26,7 @@ class WalleeRouteServiceProvider extends RouteServiceProvider
         // Define local variables for repeated route prefixes, controller namespaces,
         // and webhook endpoints to simplify maintenance and avoid redundancy.
         $defaultPrefix = 'wallee/';
+        $expressController = 'Wallee\Controllers\ExpressCheckoutController@';
         $notificationController = 'Wallee\Controllers\PaymentNotificationController@';
         $processController = 'Wallee\Controllers\PaymentProcessController@';
         $storefrontPrefix = 'rest/storefront/wallee/';
@@ -49,6 +50,10 @@ class WalleeRouteServiceProvider extends RouteServiceProvider
             );
         }
 
+        // The Portal asks for the delivery options here while the customer is in the wallet.
+        $router->post($webhookPrefix . 'express-shipping', $expressController . 'shippingOptions');
+        $router->post($webhookPrefix . 'express-shipping/', $expressController . 'shippingOptions');
+
         $router->get($defaultPrefix . 'fail-transaction/{id}', $processController . 'failTransaction')->where('id', '\d+');
         $router->post($defaultPrefix . 'pay-order', $processController . 'payOrder');
         // Documents are addressed by order id and order access key, never by the sequential
@@ -70,6 +75,8 @@ class WalleeRouteServiceProvider extends RouteServiceProvider
         }
         $router->get($defaultPrefix . 'redirect-check', $processController . 'redirectCheck');
         $router->get($defaultPrefix . 'return-failed/{id}', $processController . 'returnFailed')->where('id', '\d+');
+        $router->post($storefrontPrefix . 'express-complete', $expressController . 'complete');
+        $router->post($storefrontPrefix . 'express-session', $expressController . 'createSession');
         $router->post($storefrontPrefix . 'register-return', $processController . 'registerReturnContext');
         $router->post($storefrontPrefix . 'restore-cart', $processController . 'restoreCart');
         $router->get($storefrontPrefix . 'order-checkout-data', $processController . 'getOrderCheckoutData');

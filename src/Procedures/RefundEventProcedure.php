@@ -60,7 +60,7 @@ class RefundEventProcedure
                 if ($transactionId > 0) {
                     // refund the payment
                     $order = $orderRepository->findOrderById($orderId);
-                    $paymentService->refund($transactionId, $refund, $order);
+                    $paymentService->refund($transactionId, $refund, $order, $payment->mopId);
                 }
             }
         }

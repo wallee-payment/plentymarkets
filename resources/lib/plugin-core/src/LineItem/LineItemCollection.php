@@ -174,6 +174,33 @@ final class LineItemCollection extends AbstractCollection
     }
 
     /**
+     * Returns the line items with each amount and discount rounded to the currency's precision.
+     *
+     * The API rejects an amount with more decimals than the currency has: CHF 10.005 is sent
+     * as 10.01 and JPY 1500.4 as 1500. The customer is charged the sum of the rounded line
+     * items, which can differ from the sum of the unrounded ones by a few minor units.
+     *
+     * Line items are copied; the line items passed in are not modified.
+     *
+     * @param CurrencyCode $currencyCode The currency the amounts are rounded to.
+     * @return self The rounded line items, in the same order.
+     */
+    public function roundedTo(CurrencyCode $currencyCode): self
+    {
+        $rounded = [];
+        foreach ($this->items as $item) {
+            $copy = clone $item;
+            $copy->amountIncludingTax = $currencyCode->round($item->amountIncludingTax);
+            if ($item->discountIncludingTax !== null) {
+                $copy->discountIncludingTax = $currencyCode->round($item->discountIncludingTax);
+            }
+            $rounded[] = $copy;
+        }
+
+        return new self(...$rounded);
+    }
+
+    /**
      * Returns the line items with unique IDs the API accepts.
      *
      * The API rejects a transaction in which two line items share a unique ID, and one

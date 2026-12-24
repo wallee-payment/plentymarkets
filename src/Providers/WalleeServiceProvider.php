@@ -47,6 +47,7 @@ use Wallee\Methods\TwintPaymentMethod;
 use Wallee\Methods\KlarnaPayNowPaymentMethod;
 use Wallee\Methods\KlarnaPayLaterPaymentMethod;
 use Wallee\Methods\KlarnaSliceItPaymentMethod;
+use Wallee\Methods\ExpressCheckoutPaymentMethod;
 use Wallee\Procedures\RefundEventProcedure;
 use Wallee\Repositories\WebhookRepository;
 use Wallee\Services\PaymentService;
@@ -105,6 +106,7 @@ class WalleeServiceProvider extends ServiceProvider
         $this->registerPaymentMethod($payContainer, 1864086284039, KlarnaPayNowPaymentMethod::class);
         $this->registerPaymentMethod($payContainer, 1864086284619, KlarnaPayLaterPaymentMethod::class);
         $this->registerPaymentMethod($payContainer, 1864086284016, KlarnaSliceItPaymentMethod::class);
+        $this->registerPaymentMethod($payContainer, ExpressCheckoutPaymentMethod::PAYMENT_KEY, ExpressCheckoutPaymentMethod::class);
 
         // Register Refund Event Procedure
         $eventProceduresService->registerProcedure('plentyWallee', ProcedureEntry::PROCEDURE_GROUP_ORDER, [

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Wallee\PluginCore\Settings;
 
+use Wallee\PluginCore\SharedKernel\Url;
+
 /**
  * Provides access to validated configuration settings.
  * It uses a SettingsProviderInterface to fetch the raw values.
@@ -104,6 +106,17 @@ class Settings
     }
 
     /**
+     * Whether Express Checkout is switched on for this shop.
+     *
+     * Defaults to FALSE unless the provider explicitly enables it: the feature is opt-in, and
+     * leaving it off must mean no wallet widget is rendered and no session is created.
+     */
+    public function isExpressCheckoutEnabled(): bool
+    {
+        return $this->provider->isExpressCheckoutEnabled() ?? false;
+    }
+
+    /**
      * Returns the API Base URL.
      * Can be overridden via database setting 'base_url' for Staging/Testing.
      */
@@ -118,6 +131,36 @@ class Settings
 
         // Fallback to the production URL if no custom URL is provided.
         return 'https://app-wallee.com';
+    }
+
+    /**
+     * Returns the origin of the Wallee Portal: scheme, host and port, nothing else.
+     *
+     * This is the base URL with any API path stripped. The API client appends its own path to
+     * the base URL, while browser-facing assets such as the Express Checkout handler script are
+     * served from the Wallee Portal's root, so both derive from the one configured value. A base URL
+     * without a scheme is taken to be HTTPS, exactly as the API client treats it.
+     *
+     * @throws \InvalidArgumentException If the configured base URL has no recognisable host.
+     */
+    public function getPortalOrigin(): Url
+    {
+        $baseUrl = $this->getBaseUrl();
+        if (!str_starts_with($baseUrl, 'http://') && !str_starts_with($baseUrl, 'https://')) {
+            $baseUrl = 'https://' . $baseUrl;
+        }
+
+        $parts = parse_url($baseUrl);
+        if (!is_array($parts) || empty($parts['host']) || empty($parts['scheme'])) {
+            throw new \InvalidArgumentException('Wallee base URL has no recognisable host.');
+        }
+
+        $origin = $parts['scheme'] . '://' . $parts['host'];
+        if (isset($parts['port'])) {
+            $origin .= ':' . $parts['port'];
+        }
+
+        return new Url($origin);
     }
 
     /**

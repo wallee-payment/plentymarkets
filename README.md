@@ -29,8 +29,27 @@ See the [plentyShop LTS manual](https://knowledge.plentyone.com/en-gb/manual/mai
 For using the [PlentyONE PWA](https://github.com/plentymarkets/plentyshop-pwa), you'll need to add these files in the PWA project:
 
 *   **Vue Page**: `resources/js/pages/payment-selection/` → `apps/web/app/pages/payment-selection/`
+*   **Express Checkout Page**: `resources/js/pages/express-checkout.vue` → `apps/web/app/pages/express-checkout.vue`
+*   **Express Checkout Buttons**: `resources/js/components/ExpressCheckoutButtons/` → `apps/web/app/components/ExpressCheckoutButtons/`. Then add `<ExpressCheckoutButtons class="mt-4" />` to `apps/web/app/pages/cart.vue`, inside the `<client-only>` block below `PayPalExpressButton`.
 *   **Client Plugin**: `resources/js/wallee.client.ts` → `apps/web/app/plugins/wallee.client.ts`
 *   **Middleware**: Update `apps/server/middleware.config.ts` using snippets from `resources/js/middleware.config.ts`.
+
+If you installed an earlier version, delete `[transactionId].vue` from the payment selection page: it is now `[[transactionId]].vue`.
+
+### Express Checkout
+
+Express Checkout shows wallet buttons, such as Apple Pay and Google Pay, on the cart page of the PWA. The customer skips the checkout form: the wallet supplies the address and the delivery option.
+
+1. Install the PWA files above.
+2. In the plugin configuration, enable **Offer Express Checkout in the cart (PWA only)**. To try it without real payments, also enable **Use the test environment for Express Checkout**.
+3. Rebuild and deploy the plugin set.
+
+Things to know:
+
+*   Delivery options are calculated per country. If the postcode changes the shipping costs, the customer returns to the cart and nothing is charged.
+*   Export countries are not offered, and customers who see net prices see no wallet buttons.
+*   The customer does not see the terms and conditions checkbox of the checkout.
+*   Apple Pay needs HTTPS and a registered domain.
 
 ### Local development (running the PWA against a WAF-protected shop)
 

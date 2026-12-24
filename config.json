@@ -77,6 +77,22 @@
                     "options": {
                         "defaultValue": true
                     }
+                },
+                "express_checkout_active": {
+                    "type": "checkBox",
+                    "required": false,
+                    "label": "Config.expressCheckoutActiveLabel",
+                    "options": {
+                        "defaultValue": false
+                    }
+                },
+                "express_checkout_test": {
+                    "type": "checkBox",
+                    "required": false,
+                    "label": "Config.expressCheckoutTestLabel",
+                    "options": {
+                        "defaultValue": false
+                    }
                 }
             }
         },

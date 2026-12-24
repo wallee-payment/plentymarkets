@@ -1,6 +1,11 @@
 <?php
 
 use Wallee\PluginCore\Document\DocumentService;
+use Wallee\PluginCore\ExpressCheckout\ExpressCheckoutService;
+use Wallee\PluginCore\ExpressCheckout\OrderProvisioningProviderInterface;
+use Wallee\PluginCore\ExpressCheckout\ReconciliationService;
+use Wallee\PluginCore\ExpressCheckout\SessionPersistenceInterface;
+use Wallee\PluginCore\ExpressCheckout\ShippingCallbackHandler;
 use Wallee\PluginCore\GlobalData\GlobalDataService;
 use Wallee\PluginCore\LineItem\LineItemConsistencyService;
 use Wallee\PluginCore\Log\LoggerInterface;
@@ -8,10 +13,12 @@ use Wallee\PluginCore\PaymentMethod\PaymentMethod;
 use Wallee\PluginCore\PaymentMethod\PaymentMethodRepositoryInterface;
 use Wallee\PluginCore\PaymentMethod\PaymentMethodService;
 use Wallee\PluginCore\Refund\RefundService;
+use Wallee\PluginCore\Render\ExpressCheckoutRenderService;
 use Wallee\PluginCore\Sdk\ClientMetadata;
 use Wallee\PluginCore\Sdk\ClientMetadataProviderInterface;
 use Wallee\PluginCore\Sdk\SdkProvider;
 use Wallee\PluginCore\Sdk\WebServiceAPIV2\DocumentGateway;
+use Wallee\PluginCore\Sdk\WebServiceAPIV2\ExpressCheckoutGateway;
 use Wallee\PluginCore\Sdk\WebServiceAPIV2\GlobalDataGateway;
 use Wallee\PluginCore\Sdk\WebServiceAPIV2\InvoiceGateway;
 use Wallee\PluginCore\Sdk\WebServiceAPIV2\PaymentMethodGateway;
@@ -21,6 +28,7 @@ use Wallee\PluginCore\Sdk\WebServiceAPIV2\WebhookManagementGateway;
 use Wallee\PluginCore\Sdk\WebServiceAPIV2\WebhookSignatureGateway;
 use Wallee\PluginCore\Settings\DefaultSettingsProvider;
 use Wallee\PluginCore\Settings\Settings;
+use Wallee\PluginCore\Shipping\ShippingOptionsProviderInterface;
 use Wallee\PluginCore\Transaction\Invoice\InvoiceService;
 use Wallee\PluginCore\Transaction\TransactionService;
 use Wallee\PluginCore\Webhook\WebhookService;
@@ -49,7 +57,13 @@ class WalleeSettingsProvider extends DefaultSettingsProvider
         private readonly int $userId,
         private readonly string $apiKey,
         private readonly int $spaceId,
+        private readonly bool $expressCheckoutEnabled = false,
     ) {
+    }
+
+    public function isExpressCheckoutEnabled(): ?bool
+    {
+        return $this->expressCheckoutEnabled;
     }
 
     public function getBaseUrl(): ?string
@@ -165,9 +179,9 @@ final class WalleePluginCore
 
     private ?TransactionService $transactionService = null;
 
-    public function __construct(string $baseUrl, int $userId, string $apiKey, private readonly int $spaceId)
+    public function __construct(string $baseUrl, int $userId, string $apiKey, private readonly int $spaceId, bool $expressCheckoutEnabled = false)
     {
-        $this->settings = new Settings(new WalleeSettingsProvider($baseUrl, $userId, $apiKey, $spaceId));
+        $this->settings = new Settings(new WalleeSettingsProvider($baseUrl, $userId, $apiKey, $spaceId, $expressCheckoutEnabled));
         $this->sdkProvider = new SdkProvider($this->settings, new WalleeClientMetadataProvider());
         $this->logger = new WalleeNullLogger();
     }
@@ -182,6 +196,7 @@ final class WalleePluginCore
             (int) SdkRestApi::getParam('apiUserId'),
             (string) SdkRestApi::getParam('apiUserKey'),
             (int) SdkRestApi::getParam('spaceId'),
+            (bool) SdkRestApi::getParam('expressCheckoutEnabled'),
         );
     }
 
@@ -242,6 +257,32 @@ final class WalleePluginCore
     public function getWebhookSignatureGateway(): WebhookSignatureGateway
     {
         return new WebhookSignatureGateway($this->sdkProvider, $this->logger);
+    }
+
+    public function getExpressCheckoutGateway(): ExpressCheckoutGateway
+    {
+        return new ExpressCheckoutGateway($this->sdkProvider, $this->logger);
+    }
+
+    public function getExpressCheckoutService(SessionPersistenceInterface $persistence, OrderProvisioningProviderInterface $provisioner): ExpressCheckoutService
+    {
+        return new ExpressCheckoutService(
+            $this->getExpressCheckoutGateway(),
+            new ReconciliationService($this->logger),
+            $persistence,
+            $provisioner,
+            $this->logger,
+        );
+    }
+
+    public function getShippingCallbackHandler(ExpressCheckoutService $service, ShippingOptionsProviderInterface $provider): ShippingCallbackHandler
+    {
+        return new ShippingCallbackHandler($service, $provider, $this->logger);
+    }
+
+    public function getExpressCheckoutRenderService(): ExpressCheckoutRenderService
+    {
+        return new ExpressCheckoutRenderService($this->settings, $this->logger);
     }
 }
 

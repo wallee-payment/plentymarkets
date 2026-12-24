@@ -62,7 +62,7 @@ class LineItemConsistencyService
         ?int $spaceId = null,
         ?int $transactionId = null,
     ): LineItemCollection {
-        $lineItems = $this->roundToCurrency($lineItems, $currencyCode);
+        $lineItems = (new LineItemCollection(...$lineItems))->roundedTo($currencyCode)->all();
         $expectedTotal = $currencyCode->round($expectedTotal);
         $calculatedTotal = $currencyCode->round(
             array_sum(array_map(fn (LineItem $item) => $item->amountIncludingTax, $lineItems)),
@@ -219,28 +219,5 @@ class LineItemConsistencyService
         }
 
         return new LineItemCollection(...$sanitizedItems);
-    }
-
-    /**
-     * Rounds each line item's amount and discount to the currency's decimal places,
-     * since the API rejects an amount with more decimals than the currency has.
-     *
-     * @param LineItem[] $lineItems
-     * @param CurrencyCode $currencyCode The currency the amounts are rounded to.
-     * @return LineItem[] Rounded copies, so the shop's own line items stay unchanged.
-     */
-    private function roundToCurrency(array $lineItems, CurrencyCode $currencyCode): array
-    {
-        $rounded = [];
-        foreach ($lineItems as $item) {
-            $copy = clone $item;
-            $copy->amountIncludingTax = $currencyCode->round($item->amountIncludingTax);
-            if ($item->discountIncludingTax !== null) {
-                $copy->discountIncludingTax = $currencyCode->round($item->discountIncludingTax);
-            }
-            $rounded[] = $copy;
-        }
-
-        return $rounded;
     }
 }

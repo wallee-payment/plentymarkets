@@ -46,6 +46,24 @@ final class WalleeTransactionContextBuilder
     public function fromOrder(): TransactionContext
     {
         $order = SdkRestApi::getParam('order');
+        [$currency, $lineItems, $total] = $this->orderCart($order);
+
+        return $this->context(
+            $currency,
+            self::customerId(SdkRestApi::getParam('customerId')),
+            (string) $order['id'],
+            $lineItems,
+            $total,
+        );
+    }
+
+    /**
+     * What an order costs: its currency, its line items and its total.
+     *
+     * @return array{0: CurrencyCode, 1: LineItemCollection, 2: float}
+     */
+    public function orderCart(array $order): array
+    {
         $orderAmount = self::foreignCurrencyAmount($order['amounts']);
         $currency = new CurrencyCode((string) $orderAmount['currency']);
         $netPrices = (bool) $orderAmount['isNet'];
@@ -89,13 +107,24 @@ final class WalleeTransactionContextBuilder
 
         $total = (float) ($netPrices ? $orderAmount['netTotal'] : $orderAmount['grossTotal']);
 
-        return $this->context(
-            $currency,
-            self::customerId(SdkRestApi::getParam('customerId')),
-            (string) $order['id'],
-            self::withAdjustment($lineItems, $total, $currency),
-            $total,
-        );
+        return [$currency, self::withAdjustment($lineItems, $total, $currency), $total];
+    }
+
+    /**
+     * What a basket costs without delivery: the cart an Express Checkout session is created with.
+     * The wallet adds the delivery option the customer chooses. Prices include tax.
+     *
+     * @param array $basket The currency, the coupon discount and the total without delivery.
+     */
+    public static function expressCart(array $basket, array $basketItems): LineItemCollection
+    {
+        $currency = new CurrencyCode((string) $basket['currency']);
+        [$lineItems] = self::basketProducts($basketItems, $currency, false);
+        if ($basket['couponDiscount'] < 0) {
+            $lineItems[] = self::couponLineItem($basket['couponDiscount'], $currency);
+        }
+
+        return self::withAdjustment($lineItems, (float) $basket['totalWithoutShipping'], $currency);
     }
 
     /**
@@ -107,21 +136,7 @@ final class WalleeTransactionContextBuilder
         $currency = new CurrencyCode((string) $basket['currency']);
         $netPrices = $basket['basketAmountNet'] == $basket['basketAmount'];
 
-        $lineItems = [];
-        $uniqueIdsSeen = [];
-        $maxTaxRate = 0;
-        foreach (SdkRestApi::getParam('basketItems') as $key => $basketItem) {
-            $uniqueId = self::uniqueId((string) $basketItem['plenty_basket_row_item_variation_id'], $uniqueIdsSeen, $key);
-
-            $hasTax = isset($basketItem['vat']) && ! empty($basketItem['vat']);
-            $unitPrice = ($netPrices && $hasTax) ? $basketItem['price'] / (1 + $basketItem['vat'] / 100) : $basketItem['price'];
-            $lineItem = self::lineItem($uniqueId, (string) $basketItem['itemId'], $basketItem['name'], (int) $basketItem['quantity'], $unitPrice * $basketItem['quantity'], LineItem::TYPE_PRODUCT, $currency, true);
-            if ($hasTax) {
-                $lineItem->addTax(new Tax('Tax', (float) $basketItem['vat']));
-                $maxTaxRate = max($maxTaxRate, $basketItem['vat']);
-            }
-            $lineItems[] = $lineItem;
-        }
+        [$lineItems, $maxTaxRate] = self::basketProducts(SdkRestApi::getParam('basketItems'), $currency, $netPrices);
         if ($basket['shippingAmount'] > 0) {
             $lineItem = self::lineItem('shipping', 'shipping', 'Shipping', 1, $basket['shippingAmount'], LineItem::TYPE_SHIPPING, $currency, false);
             if ($basket['shippingAmount'] - $basket['shippingAmountNet'] > 0) {
@@ -130,7 +145,7 @@ final class WalleeTransactionContextBuilder
             $lineItems[] = $lineItem;
         }
         if ($basket['couponDiscount'] < 0) {
-            $lineItems[] = self::lineItem('coupon-discount', 'coupon-discount', 'Coupon Discount', 1, $basket['couponDiscount'], LineItem::TYPE_DISCOUNT, $currency, false);
+            $lineItems[] = self::couponLineItem($basket['couponDiscount'], $currency);
         }
         if ($basket['paymentAmount'] > 0) {
             $lineItems[] = self::lineItem('payment-fee', 'payment-fee', 'Payment Fee', 1, $basket['paymentAmount'], LineItem::TYPE_FEE, $currency, false);
@@ -145,6 +160,36 @@ final class WalleeTransactionContextBuilder
             self::withAdjustment($lineItems, $total, $currency),
             $total,
         );
+    }
+
+    /**
+     * The products of a basket.
+     *
+     * @return array{0: list<LineItem>, 1: float|int} The line items and the highest tax rate.
+     */
+    private static function basketProducts(array $basketItems, CurrencyCode $currency, bool $netPrices): array
+    {
+        $lineItems = [];
+        $uniqueIdsSeen = [];
+        $maxTaxRate = 0;
+        foreach ($basketItems as $key => $basketItem) {
+            $uniqueId = self::uniqueId((string) $basketItem['plenty_basket_row_item_variation_id'], $uniqueIdsSeen, $key);
+
+            $hasTax = isset($basketItem['vat']) && ! empty($basketItem['vat']);
+            $unitPrice = ($netPrices && $hasTax) ? $basketItem['price'] / (1 + $basketItem['vat'] / 100) : $basketItem['price'];
+            $lineItem = self::lineItem($uniqueId, (string) $basketItem['itemId'], $basketItem['name'], (int) $basketItem['quantity'], $unitPrice * $basketItem['quantity'], LineItem::TYPE_PRODUCT, $currency, true);
+            if ($hasTax) {
+                $lineItem->addTax(new Tax('Tax', (float) $basketItem['vat']));
+                $maxTaxRate = max($maxTaxRate, $basketItem['vat']);
+            }
+            $lineItems[] = $lineItem;
+        }
+        return [$lineItems, $maxTaxRate];
+    }
+
+    private static function couponLineItem($couponDiscount, CurrencyCode $currency): LineItem
+    {
+        return self::lineItem('coupon-discount', 'coupon-discount', 'Coupon Discount', 1, $couponDiscount, LineItem::TYPE_DISCOUNT, $currency, false);
     }
 
     /**
