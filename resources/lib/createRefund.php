@@ -7,7 +7,7 @@ use Wallee\PluginCore\Refund\LineItem\RefundLineItemCollection;
 use Wallee\PluginCore\Refund\RefundContext;
 use Wallee\PluginCore\Refund\Type;
 
-require_once __DIR__ . '/WalleePluginCore.php';
+require_once __DIR__ . '/WalleeTransactionContextBuilder.php';
 
 /**
  * The refund lines of a credit note: the returned units at the price paid, or the credit note's
@@ -35,8 +35,8 @@ function creditNoteReductions(array $refundOrder, array $orderItems, bool $isNet
         if ($orderItemId && $item['quantity'] != 0 && isset($orderItems[$orderItemId]) && $orderItems[$orderItemId]['quantity'] != 0) {
             $orderItem = $orderItems[$orderItemId];
             $price = $isNet ? 'priceNet' : 'priceGross';
-            $orderItemUnitPrice = round($orderItem['amounts'][0][$price] / $orderItem['quantity'], 2);
-            $itemUnitPrice = round($item['amounts'][0][$price] / $item['quantity'], 2);
+            $orderItemUnitPrice = round(WalleeTransactionContextBuilder::foreignCurrencyAmount($orderItem['amounts'])[$price] / $orderItem['quantity'], 2);
+            $itemUnitPrice = round(WalleeTransactionContextBuilder::foreignCurrencyAmount($item['amounts'])[$price] / $item['quantity'], 2);
             if ($orderItemUnitPrice > $itemUnitPrice) {
                 $amount = $itemUnitPrice * $item['quantity'];
             }
@@ -60,9 +60,12 @@ $orderItems = [];
 foreach ($order['orderItems'] as $orderItem) {
     $orderItems[$orderItem['id']] = $orderItem;
 }
-$isNet = (bool) ($order['amounts'][0]['isNet'] ?? false);
-$currency = new CurrencyCode((string) ($order['amounts'][0]['currency'] ?? ''));
-$amount = $currency->round((float) ($isNet ? $refundOrder['amounts'][0]['netTotal'] : $refundOrder['amounts'][0]['grossTotal']));
+// The transaction was made in the order's currency, which need not be the system currency.
+$orderAmount = WalleeTransactionContextBuilder::foreignCurrencyAmount($order['amounts']);
+$refundAmount = WalleeTransactionContextBuilder::foreignCurrencyAmount($refundOrder['amounts']);
+$isNet = (bool) ($orderAmount['isNet'] ?? false);
+$currency = new CurrencyCode((string) ($orderAmount['currency'] ?? ''));
+$amount = $currency->round((float) ($isNet ? $refundAmount['netTotal'] : $refundAmount['grossTotal']));
 
 // The credit note's total is what the customer gets back, so the amount wins: when the credit
 // note's items do not add up to it (a changed price, a refunded fee that is not an item, ...),

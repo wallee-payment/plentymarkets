@@ -428,7 +428,7 @@ final class WalleeTransactionContextBuilder
      * plentymarkets lists amounts per currency; the one in the order's currency is the one not
      * in the system currency, when there are several.
      */
-    private static function foreignCurrencyAmount(array $amounts): array
+    public static function foreignCurrencyAmount(array $amounts): array
     {
         foreach ($amounts as $amount) {
             if ($amount['isSystemCurrency'] == false) {
