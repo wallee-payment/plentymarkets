@@ -289,12 +289,17 @@ class ExpressCheckoutService
      *
      * @param string $sessionUuid
      * @return array The status 'redirect' with the URL to go to, 'failed' when the customer has to
-     *         go back to the cart, or 'pending' while another request completes the session.
+     *         go back to the cart, or 'pending' while another request completes the session or the
+     *         Portal does not report the approval yet.
      */
     public function complete(string $sessionUuid): array
     {
         $session = $this->findSession($sessionUuid);
         if (is_null($session) || ! in_array($session->sessionUuid, $this->getOwnSessionUuids(), true)) {
+            $this->getLogger(__METHOD__)->error('Wallee::ExpressSessionNotOwn', [
+                'sessionId' => is_null($session) ? null : $session->sessionId,
+                'ownSessions' => count($this->getOwnSessionUuids())
+            ]);
             return ['status' => 'failed'];
         }
 
@@ -305,8 +310,8 @@ class ExpressCheckoutService
         try {
             // Another request may have completed the session before this one got the lock.
             $session = $this->findSession($sessionUuid);
-            if ($session->status === ExpressCheckoutSession::STATUS_CREATED) {
-                $this->placeAndPayOrder($session);
+            if ($session->status === ExpressCheckoutSession::STATUS_CREATED && ! $this->placeAndPayOrder($session)) {
+                return ['status' => 'pending'];
             }
 
             return $this->getResult($session);
@@ -329,7 +334,11 @@ class ExpressCheckoutService
         return ['status' => 'redirect', 'redirectUrl' => $this->paymentService->getSuccessUrl($this->loadOrder($session->orderId))];
     }
 
-    private function placeAndPayOrder(ExpressCheckoutSession $session)
+    /**
+     * @param ExpressCheckoutSession $session
+     * @return bool False when the Portal does not report the approval yet, so it has to be tried again.
+     */
+    private function placeAndPayOrder(ExpressCheckoutSession $session): bool
     {
         $approval = $this->pluginCoreService->call('readExpressSession', [
             'spaceId' => $session->spaceId,
@@ -338,18 +347,22 @@ class ExpressCheckoutService
         if (! is_array($approval) || ! empty($approval['error'])) {
             // Nothing has happened yet, so the customer may reload the page.
             $this->getLogger(__METHOD__)->error('Wallee::ExpressSessionReadFailed', $approval);
-            return;
+            return true;
         }
 
         if ($approval['state'] !== 'APPROVED') {
-            return;
+            $this->getLogger(__METHOD__)->error('Wallee::ExpressSessionNotApproved', [
+                'sessionId' => $session->sessionId,
+                'state' => $approval['state']
+            ]);
+            return $approval['state'] !== 'PENDING';
         }
 
         $orderId = $this->placeOrder($session, $approval);
         if (is_null($orderId)) {
             $session->status = ExpressCheckoutSession::STATUS_FAILED;
             $this->sessionRepository->save($session);
-            return;
+            return true;
         }
 
         $session->orderId = $orderId;
@@ -360,6 +373,8 @@ class ExpressCheckoutService
         if ($session->status !== ExpressCheckoutSession::STATUS_FAILED) {
             $this->emptyBasket();
         }
+
+        return true;
     }
 
     /**
@@ -388,7 +403,11 @@ class ExpressCheckoutService
     {
         $basket = $this->basketService->getBasket();
         if ($this->getBasketFingerprint($basket) !== $session->basketFingerprint) {
-            $this->getLogger(__METHOD__)->info('Wallee::ExpressBasketChanged', ['sessionId' => $session->sessionId]);
+            $this->getLogger(__METHOD__)->error('Wallee::ExpressBasketChanged', [
+                'sessionId' => $session->sessionId,
+                'sessionCurrency' => json_decode($session->quotes, true)['currency'] ?? null,
+                'basket' => $this->getBasketContent($basket)
+            ]);
             return null;
         }
 
@@ -735,11 +754,17 @@ class ExpressCheckoutService
      */
     private function getBasketFingerprint(Basket $basket): string
     {
+        return md5(json_encode($this->getBasketContent($basket)));
+    }
+
+    private function getBasketContent(Basket $basket): array
+    {
         $content = [$basket->currency, round((float) $basket->couponDiscount, 2)];
         foreach ($basket->basketItems as $item) {
             $content[] = [(int) $item->variationId, (float) $item->quantity, round((float) $item->price, 2)];
         }
-        return md5(json_encode($content));
+
+        return $content;
     }
 
     /**
