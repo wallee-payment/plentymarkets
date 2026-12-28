@@ -2,13 +2,17 @@
 namespace Wallee\Services;
 
 use IO\Builder\Order\AddressType;
+use IO\Helper\Utils;
 use IO\Services\BasketService;
 use IO\Services\CheckoutService;
 use IO\Services\CustomerService;
 use IO\Services\OrderService;
+use Plenty\Modules\Accounting\Contracts\AccountingLocationRepositoryContract;
+use Plenty\Modules\Accounting\Contracts\DetermineShopCountryContract;
 use Plenty\Modules\Authorization\Services\AuthHelper;
 use Plenty\Modules\Basket\Models\Basket;
 use Plenty\Modules\Frontend\Contracts\CurrencyExchangeRepositoryContract;
+use Plenty\Modules\Frontend\Services\VatService;
 use Plenty\Modules\Frontend\Session\Storage\Contracts\FrontendSessionStorageFactoryContract;
 use Plenty\Modules\Helper\Services\WebstoreHelper;
 use Plenty\Modules\Order\Contracts\OrderRepositoryContract;
@@ -99,6 +103,12 @@ class ExpressCheckoutService
 
     private $euCountryService;
 
+    private $shopCountry;
+
+    private $vatService;
+
+    private $accountingLocationRepository;
+
     private $shippingPresetRepository;
 
     private $currencyExchangeRepository;
@@ -125,6 +135,9 @@ class ExpressCheckoutService
         OrderRepositoryContract $orderRepository,
         CountryRepositoryContract $countryRepository,
         EUCountryCodesServiceContract $euCountryService,
+        DetermineShopCountryContract $shopCountry,
+        VatService $vatService,
+        AccountingLocationRepositoryContract $accountingLocationRepository,
         ParcelServicePresetRepositoryContract $shippingPresetRepository,
         CurrencyExchangeRepositoryContract $currencyExchangeRepository,
         Translator $translator
@@ -148,6 +161,9 @@ class ExpressCheckoutService
         $this->orderRepository = $orderRepository;
         $this->countryRepository = $countryRepository;
         $this->euCountryService = $euCountryService;
+        $this->shopCountry = $shopCountry;
+        $this->vatService = $vatService;
+        $this->accountingLocationRepository = $accountingLocationRepository;
         $this->shippingPresetRepository = $shippingPresetRepository;
         $this->currencyExchangeRepository = $currencyExchangeRepository;
         $this->translator = $translator;
@@ -605,20 +621,21 @@ class ExpressCheckoutService
      */
     private function calculateShippingQuotes(Basket $basket): array
     {
+        $before = $this->getCheckoutState($basket);
+        // Without a country, the basket could not be switched back. Switching back to a country
+        // whose orders are net makes the shop show net prices.
+        if ($before['shippingCountryId'] <= 0 || $this->isNetExport($before['shippingCountryId'])) {
+            return [];
+        }
+
         $countryIds = [];
         foreach ($this->countryRepository->getActiveCountriesList() as $country) {
-            // plentymarkets takes the VAT off the order for these countries, but not off the
-            // basket, so the customer would approve another total than the order's.
-            if (! $this->euCountryService->isExportDelivery((int) $country->id)) {
+            // The customer would approve a total including VAT, which is not the order's.
+            if (! $this->isNetExport((int) $country->id)) {
                 $countryIds[$country->isoCode2] = (int) $country->id;
             }
         }
 
-        $before = $this->getCheckoutState($basket);
-        if ($before['shippingCountryId'] <= 0) {
-            // The basket could not be switched back.
-            return [];
-        }
         $total = $this->getTotalWithoutShipping($basket);
         $quotes = [];
         $switched = false;
@@ -644,6 +661,23 @@ class ExpressCheckoutService
         }
 
         return $quotes;
+    }
+
+    /**
+     * Returns whether plentymarkets takes the VAT off orders delivered to the country. It does so
+     * for exports, seen from the shop's own country, unless the merchant has set them to gross.
+     *
+     * @param int $countryId
+     * @return bool
+     */
+    private function isNetExport(int $countryId): bool
+    {
+        $shopCountryId = $this->shopCountry->getCountryIdByPlentyId((int) Utils::getPlentyId());
+        if (! $this->euCountryService->isExportDelivery($countryId, $shopCountryId)) {
+            return false;
+        }
+
+        return (bool) $this->accountingLocationRepository->getSettings($this->vatService->getLocationId($countryId))->isInvoiceExportNet;
     }
 
     /**
