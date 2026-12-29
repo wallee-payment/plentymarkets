@@ -64,10 +64,10 @@ class ExpressCheckoutController extends Controller
             $session = $this->expressCheckoutService->createSession();
         } catch (\Throwable $e) {
             $this->logException(__METHOD__, $e);
-            $session = null;
+            $session = ['sessionToken' => null, 'reason' => 'an error occurred, see the log in the backend'];
         }
 
-        return $this->json($session ?? ['sessionToken' => null]);
+        return $this->json($session);
     }
 
     /**

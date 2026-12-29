@@ -98,6 +98,8 @@ const loadButtons = async () => {
       // Express Checkout is switched off, or not possible for this cart.
       if (session === sessionNumber.value) {
         isHidden.value = true;
+        // eslint-disable-next-line no-console
+        console.info(`[wallee] Express Checkout is not offered: ${created?.reason ?? 'unknown reason'}`);
       }
       return;
     }

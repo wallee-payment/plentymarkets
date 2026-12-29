@@ -22,6 +22,8 @@ export interface ExpressCheckoutApi {
 export interface ExpressCheckoutSession {
   sessionToken: string | null;
   scriptUrl?: string;
+  /** Why there is no token, for the browser console. */
+  reason?: string;
   /** The shop is busy with another request for the same cart, ask again. */
   retry?: boolean;
 }

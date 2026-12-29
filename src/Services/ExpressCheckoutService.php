@@ -172,29 +172,41 @@ class ExpressCheckoutService
     /**
      * Creates a session for the current basket.
      *
-     * @return array|null The session token and the URL of the script that renders the buttons, or
-     *         null when the basket cannot be paid with Express Checkout. With 'retry' and no token
+     * @return array The session token and the URL of the script that renders the buttons. No token
+     *         but a 'reason' when the basket cannot be paid with Express Checkout, and also 'retry'
      *         when another request is still reading the delivery options of the same basket.
      */
     public function createSession()
     {
         $returnUrl = $this->paymentService->getPwaUrl('/express-checkout');
+        if ($this->config->get('wallee.express_checkout_active') != 'true') {
+            return $this->noSession('it is switched off in the plugin configuration');
+        }
+        if (is_null($returnUrl)) {
+            return $this->noSession('the shop does not know the address of the PWA');
+        }
+        if (is_null($this->getMopId())) {
+            return $this->noSession('the payment method is missing, deploy the plugin set again');
+        }
         // The wallet shows prices including tax only.
-        if ($this->config->get('wallee.express_checkout_active') != 'true' || is_null($returnUrl) || is_null($this->getMopId()) || $this->contactRepository->showNetPrices()) {
-            return null;
+        if ($this->contactRepository->showNetPrices()) {
+            return $this->noSession($this->getNetExportReason($this->basketService->getBasket()) ?? 'the customer sees net prices');
         }
 
         // Another request may have switched the basket to another country for a moment, see
         // calculateShippingQuotes(). This one must not take that country for the customer's.
         $lock = 'walleeExpressQuoting_' . $this->basketService->getBasket()->id;
         if (! $this->cache->add($lock, 1, 1)) {
-            return ['sessionToken' => null, 'retry' => true];
+            return $this->noSession('another request is still reading the delivery options of this cart') + ['retry' => true];
         }
         try {
             $basket = $this->basketService->getBasket();
             $total = $this->getTotalWithoutShipping($basket);
-            if (empty($basket->basketItems) || $total <= 0 || $total < $this->getMinimumOrderValue($basket)) {
-                return null;
+            if (empty($basket->basketItems) || $total <= 0) {
+                return $this->noSession('there is nothing to pay');
+            }
+            if ($total < $this->getMinimumOrderValue($basket)) {
+                return $this->noSession('the cart is below the minimum order value');
             }
             $quotes = $this->getShippingQuotes($basket);
             $basket = $this->basketService->getBasket();
@@ -202,7 +214,7 @@ class ExpressCheckoutService
             $this->cache->forget($lock);
         }
         if (empty($quotes)) {
-            return null;
+            return $this->noSession($this->getNetExportReason($basket) ?? 'the cart has no delivery country, or no country has a delivery option for it');
         }
 
         $session = $this->pluginCoreService->call('createExpressSession', [
@@ -219,7 +231,7 @@ class ExpressCheckoutService
         ]);
         if (! is_array($session) || ! empty($session['error']) || empty($session['scriptUrl'])) {
             $this->getLogger(__METHOD__)->error('Wallee::ExpressSessionCreationFailed', $session);
-            return null;
+            return $this->noSession('the session could not be created, see the log in the backend');
         }
 
         /** @var ExpressCheckoutSession $row */
@@ -242,6 +254,29 @@ class ExpressCheckoutService
             'sessionToken' => $session['sessionToken'],
             'scriptUrl' => $session['scriptUrl']
         ];
+    }
+
+    /**
+     * @param string $reason Written to the browser console for merchants and developers. The
+     *         customer sees no message.
+     * @return array
+     */
+    private function noSession(string $reason): array
+    {
+        return ['sessionToken' => null, 'reason' => $reason];
+    }
+
+    /**
+     * @param Basket $basket
+     * @return string|null Null when the basket's country is not the reason.
+     */
+    private function getNetExportReason(Basket $basket)
+    {
+        if ((int) $basket->shippingCountryId <= 0 || ! $this->isNetExport((int) $basket->shippingCountryId)) {
+            return null;
+        }
+
+        return 'orders to the delivery country of this cart are created without VAT, because "Amounts in orders for export deliveries" is set to Net';
     }
 
     /**
