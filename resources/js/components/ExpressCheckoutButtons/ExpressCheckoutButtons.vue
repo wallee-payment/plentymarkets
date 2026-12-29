@@ -20,6 +20,7 @@ const MAX_ATTEMPTS = 10;
 const RETRY_DELAY_MS = 1000;
 
 const { data: cart } = useCart();
+const { fetchSession } = useFetchSession();
 const { locale } = useI18n();
 
 const wrapper = ref<HTMLElement | null>(null);
@@ -90,7 +91,9 @@ const loadButtons = async () => {
     const sdk = useSdk().plentysystems as unknown as ExpressCheckoutApi;
     // The shop needs the address of this PWA before it can create a session that returns here.
     await sdk.walleeRegisterReturnContext({ originUrl: window.location.origin, lang: locale.value });
-    const created = await createSession(sdk, session);
+    // The shop switches the cart to each delivery country and back to calculate the delivery costs. The page may
+    // have loaded the cart in between, with the costs of another country, so load it again.
+    const created = await createSession(sdk, session).finally(() => void fetchSession());
     if (!created?.sessionToken || !created.scriptUrl) {
       // Express Checkout is switched off, or not possible for this cart.
       if (session === sessionNumber.value) {
@@ -137,3 +140,13 @@ onBeforeUnmount(() => {
   sessionNumber.value++;
 });
 </script>
+
+<style>
+/*
+ * The wallet window opens inside this component. A sticky column around it, like the one of the cart
+ * page, would keep the window below other parts of the page, which then catch the clicks.
+ */
+[class*='sticky']:has(#express-checkout-overlay) {
+  z-index: 9999;
+}
+</style>
