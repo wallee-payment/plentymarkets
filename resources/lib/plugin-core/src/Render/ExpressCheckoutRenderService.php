@@ -45,6 +45,19 @@ use Wallee\PluginCore\SharedKernel\Url;
  *   wallet, it writes to the console and leaves the buttons in place. No message is shown to the
  *   customer either way: standard checkout stays on the page.
  *
+ * ## A changed cart needs a new session
+ *
+ * A session keeps the cart it was created with. When the cart can change on the page — a quantity
+ * selector on a product page, for example — the shop plugin calls
+ * `window.ExpressCheckoutWidget.reload(containerId)` after the change. The rendered script then
+ * empties the container, asks the session endpoint for a new session, and loads the buttons with
+ * its token. Before the widget has scrolled into view, the call does nothing: no session exists
+ * yet, and the first one is created from the cart as it is then. An answer to an earlier request
+ * that arrives after a reload is ignored.
+ *
+ * Reactive frontends using {@see getMetadata()} request sessions themselves, so they request a new
+ * one the same way.
+ *
  * What reaches the browser is the session endpoint, the layout options and — from the endpoint —
  * the session token. The session UUID, the Wallee Portal's session ID, the cart and
  * the customer's address have no way in.
@@ -209,11 +222,13 @@ final class ExpressCheckoutRenderService
             return;
         }
         var started = false;
+        var attempt = 0;
         var start = function () {
             if (started) {
                 return;
             }
             started = true;
+            var current = ++attempt;
             fetch({$endpointLiteral}, {
                 method: "POST",
                 credentials: "same-origin",
@@ -224,6 +239,9 @@ final class ExpressCheckoutRenderService
                 }
                 return response.json();
             }).then(function (data) {
+                if (current !== attempt) {
+                    return;
+                }
                 if (!data || typeof data.sessionToken !== "string" || data.sessionToken === "") {
                     throw new Error("session endpoint returned no session token");
                 }
@@ -233,7 +251,31 @@ final class ExpressCheckoutRenderService
                         console.info("Express Checkout cancelled", cancellation);
                     }
                 });
-            }).catch(hide);
+            }).catch(function (error) {
+                if (current === attempt) {
+                    hide(error);
+                }
+            });
+        };
+        var widgets = window.ExpressCheckoutWidget = window.ExpressCheckoutWidget || {
+            reloaders: {},
+            reload: function (id) {
+                var reload = window.ExpressCheckoutWidget.reloaders[id];
+                if (!reload) {
+                    console.error("Express Checkout widget unavailable", "no widget rendered in " + id);
+                    return;
+                }
+                reload();
+            }
+        };
+        widgets.reloaders[containerId] = function () {
+            if (!started) {
+                return;
+            }
+            started = false;
+            container.innerHTML = "";
+            container.style.display = "";
+            start();
         };
         if (!("IntersectionObserver" in window)) {
             start();

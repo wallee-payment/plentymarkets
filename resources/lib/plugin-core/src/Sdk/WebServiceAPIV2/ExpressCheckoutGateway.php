@@ -76,10 +76,10 @@ class ExpressCheckoutGateway implements ExpressCheckoutGatewayInterface
         $spaceId = $this->sdkProvider->getSpaceId();
 
         return $this->call(
-            'postExpressCheckoutSessionCreate',
+            'postExpressCheckoutSessions',
             ['spaceId' => $spaceId],
             function (string $operation, array $logContext) use ($context, $sessionUuid, $spaceId): SessionCreation {
-                $response = $this->getSessionService()->postExpressCheckoutSessionCreate($spaceId, $this->mapToSdkSessionCreate($context));
+                $response = $this->getSessionService()->postExpressCheckoutSessions($spaceId, $this->mapToSdkSessionCreate($context));
 
                 $creation = $response instanceof SdkExpressCheckoutSessionCreateResponse
                     ? $this->mapToSessionCreation($response, $sessionUuid)
@@ -102,10 +102,10 @@ class ExpressCheckoutGateway implements ExpressCheckoutGatewayInterface
         $spaceId = $this->sdkProvider->getSpaceId();
 
         return $this->call(
-            'getExpressCheckoutSession',
+            'getExpressCheckoutSessionsId',
             ['spaceId' => $spaceId, 'sessionId' => $sessionId],
             function (string $operation, array $logContext) use ($sessionId, $spaceId): ExpressCheckoutSession {
-                $response = $this->getSessionService()->getExpressCheckoutSession($sessionId, $spaceId);
+                $response = $this->getSessionService()->getExpressCheckoutSessionsId($sessionId, $spaceId);
 
                 $session = $response instanceof SdkExpressCheckoutSession
                     ? $this->mapToExpressCheckoutSession($response, $spaceId)
@@ -132,12 +132,13 @@ class ExpressCheckoutGateway implements ExpressCheckoutGatewayInterface
         $spaceId = $this->sdkProvider->getSpaceId();
 
         return $this->call(
-            'postExpressCheckoutSessionProcess',
+            'postExpressCheckoutSessionsIdProcess',
             ['spaceId' => $spaceId, 'sessionId' => $sessionId, 'merchantReference' => $merchantReference],
             function (string $operation, array $logContext) use ($sessionId, $merchantReference, $successUrl, $failureUrl, $spaceId): Url {
-                $response = $this->getSessionService()->postExpressCheckoutSessionProcess(
+                $response = $this->getSessionService()->postExpressCheckoutSessionsIdProcess(
+                    $sessionId,
                     $spaceId,
-                    $this->mapToSdkProcessRequest($sessionId, $merchantReference, $successUrl, $failureUrl),
+                    $this->mapToSdkProcessDetails($merchantReference, $successUrl, $failureUrl),
                 );
 
                 $redirectUrl = $response instanceof SdkExpressCheckoutSessionProcessResponse

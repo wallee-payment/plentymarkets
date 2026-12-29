@@ -20,7 +20,7 @@ use Wallee\PluginCore\SharedKernel\Url;
  *
  * Every other class in this namespace is a part: a DTO, a port, a comparison. This is the one that
  * calls them, and in Express Checkout the *order* of those calls is the feature. The session phase
- * has no state machine to fall back on (§11.5 of the architecture), so nothing downstream will
+ * has no state machine to fall back on, so nothing downstream will
  * catch a step performed too early or skipped entirely — a wrong order produces a successful
  * charge for the wrong amount, with every call returning success.
  *
@@ -160,7 +160,7 @@ final class ExpressCheckoutService implements RequestHeaderAwareInterface
             return $creation;
         } catch (\Throwable $e) {
             // The session UUID is deliberately absent from this context. It identifies an
-            // unauthenticated route, and a log line is the wrong place for it (§6.4).
+            // unauthenticated route, and a log line is the wrong place for it.
             $this->logger->error("Express Checkout session creation failed.", [
                 'spaceId' => $context->spaceId,
                 'exception' => $e,
@@ -215,7 +215,7 @@ final class ExpressCheckoutService implements RequestHeaderAwareInterface
         if ($sessionId === null) {
             // Logged at warning rather than error: on a public route this is the expected shape of
             // unrecognised traffic, and an error level here would make the noise indistinguishable
-            // from a real fault. The UUID stays out of the context for the usual reason (§6.4).
+            // from a real fault. The UUID stays out of the context for the usual reason: it guards an unauthenticated route.
             $this->logger->warning("Express Checkout session UUID resolved to nothing.");
 
             throw new SessionNotFoundException($sessionUuid);
@@ -234,7 +234,7 @@ final class ExpressCheckoutService implements RequestHeaderAwareInterface
      *    plugin — enforces that a browser can only process the session its UUID was issued for.
      * 1. **Read** the session. Not the shop plugin's earlier read — this one, now. It supplies the
      *    wallet address the order needs and the totals the comparison in step 3 is against, and its
-     *    position immediately before step 4 is the entire approval-race defence (§7).
+     *    position immediately before step 4 is the entire approval-race defence.
      * 2. **Provision** the local order through the shop plugin's port, which answers with the
      *    reference the order can be found by and what the shop expects it to cost. Before any
      *    charge, so a cart that cannot be fulfilled costs the customer nothing.
@@ -248,7 +248,7 @@ final class ExpressCheckoutService implements RequestHeaderAwareInterface
      * ## The failure line runs through step 4
      *
      * Before it, every failure aborts and nothing is charged — a lost sale, which is the correct
-     * way for this flow to fail (§11.7). After it, the customer has been charged, so a failure in
+     * way for this flow to fail. After it, the customer has been charged, so a failure in
      * step 5 or 6 is logged and the redirect is still returned: throwing would strand a paid-for
      * order behind an error page, and the link is a convenience for support rather than the
      * mechanism the order depends on. The transaction webhook resolves the order by the merchant
@@ -264,7 +264,7 @@ final class ExpressCheckoutService implements RequestHeaderAwareInterface
      * It does not check the session's state, and it does not detect a duplicate return. A customer
      * who refreshes after approving must be recognised before this is called — by resolving the
      * UUID to an order that already exists — because by the time the flow reaches here, a second
-     * call is a second charge. The session phase has no state machine to lean on (§11.5), and the
+     * call is a second charge. The session phase has no state machine to lean on, and the
      * shop's deterministic merchant reference is what makes a repeat safe.
      *
      * @param SessionUuid $sessionUuid The UUID the customer's browser returned with, from the

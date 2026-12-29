@@ -22,7 +22,7 @@ use Wallee\Sdk\Model\ChargeAttemptEnvironment as SdkChargeAttemptEnvironment;
 use Wallee\Sdk\Model\ExpressCheckoutSession as SdkExpressCheckoutSession;
 use Wallee\Sdk\Model\ExpressCheckoutSessionCreate as SdkExpressCheckoutSessionCreate;
 use Wallee\Sdk\Model\ExpressCheckoutSessionCreateResponse as SdkExpressCheckoutSessionCreateResponse;
-use Wallee\Sdk\Model\ExpressCheckoutSessionProcessRequest as SdkExpressCheckoutSessionProcessRequest;
+use Wallee\Sdk\Model\ExpressCheckoutSessionProcessDetails as SdkExpressCheckoutSessionProcessDetails;
 use Wallee\Sdk\Model\ExpressCheckoutShippingOption as SdkExpressCheckoutShippingOption;
 use Wallee\Sdk\Model\LineItem as SdkLineItem;
 use Wallee\Sdk\Model\LineItemAttribute as SdkLineItemAttribute;
@@ -53,8 +53,8 @@ trait ExpressCheckoutSessionMapperTrait
     /**
      * Builds the create payload for an Express Checkout session.
      *
-     * The context's `shippingOptions` and `metaData` are not sent: the create model has no field
-     * for either. The space is a parameter of the operation rather than of the payload.
+     * The create model has no field for shipping options or metadata, so the context carries
+     * neither. The space is a parameter of the operation rather than of the payload.
      *
      * @param ExpressCheckoutContext $context The cart, its currency, and the shop's decorated URLs.
      * @return SdkExpressCheckoutSessionCreate The payload for the create operation.
@@ -169,7 +169,6 @@ trait ExpressCheckoutSessionMapperTrait
             shippingAddress: $shippingAddress === null ? null : $this->mapToAddress($shippingAddress),
             billingAddress: $billingAddress === null ? null : $this->mapToAddress($billingAddress),
             transactionId: $sdkSession->getLinkedTransaction(),
-            metaData: $sdkSession->getMetaData() ?? [],
             shippingPersonalDetails: $shippingAddress === null ? null : $this->mapToPersonalDetails($shippingAddress),
             shippingCompanyDetails: $shippingAddress === null ? null : $this->mapToCompanyDetails($shippingAddress),
             billingPersonalDetails: $billingAddress === null ? null : $this->mapToPersonalDetails($billingAddress),
@@ -206,22 +205,20 @@ trait ExpressCheckoutSessionMapperTrait
     }
 
     /**
-     * Builds the request that processes an approved session.
+     * Builds the body of the request that processes an approved session. The session ID is not
+     * part of it: it goes in the request path.
      *
-     * @param int $sessionId The session to process.
      * @param string $merchantReference The shop's order identifier, unmodified.
      * @param Url $successUrl Where the customer goes after a successful payment.
      * @param Url $failureUrl Where the customer goes after a failed payment.
-     * @return SdkExpressCheckoutSessionProcessRequest The request.
+     * @return SdkExpressCheckoutSessionProcessDetails The request body.
      */
-    protected function mapToSdkProcessRequest(
-        int $sessionId,
+    protected function mapToSdkProcessDetails(
         string $merchantReference,
         Url $successUrl,
         Url $failureUrl,
-    ): SdkExpressCheckoutSessionProcessRequest {
-        $request = new SdkExpressCheckoutSessionProcessRequest();
-        $request->setSessionId($sessionId);
+    ): SdkExpressCheckoutSessionProcessDetails {
+        $request = new SdkExpressCheckoutSessionProcessDetails();
         $request->setMerchantReference($merchantReference);
         $request->setSuccessUrl((string) $successUrl);
         $request->setFailureUrl((string) $failureUrl);

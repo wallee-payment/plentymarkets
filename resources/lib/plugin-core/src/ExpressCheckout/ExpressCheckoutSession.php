@@ -54,7 +54,6 @@ final readonly class ExpressCheckoutSession
      *        after it too; the link then heals asynchronously when the webhook arrives carrying the
      *        merchant reference. This field is the single source for the transaction reference;
      *        {@see ProcessResult} deliberately has none.
-     * @param array<string, string> $metaData Arbitrary key/value data attached to the session.
      * @param PersonalDetails|null $shippingPersonalDetails The person on the delivery address: name,
      *        email address and the other personal fields the wallet shared. Null when there is no
      *        delivery address; a field the wallet did not share is null. A guest order needs the
@@ -76,7 +75,6 @@ final readonly class ExpressCheckoutSession
         public ?Address $shippingAddress = null,
         public ?Address $billingAddress = null,
         public ?int $transactionId = null,
-        public array $metaData = [],
         public ?PersonalDetails $shippingPersonalDetails = null,
         public ?CompanyDetails $shippingCompanyDetails = null,
         public ?PersonalDetails $billingPersonalDetails = null,

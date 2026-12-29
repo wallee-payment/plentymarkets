@@ -125,7 +125,6 @@ class RefundGateway implements RefundGatewayInterface
                 'MERCHANT_INITIATED_OFFLINE' => SdkRefundType::MERCHANT_INITIATED_OFFLINE,
                 'CUSTOMER_INITIATED_AUTOMATIC' => SdkRefundType::CUSTOMER_INITIATED_AUTOMATIC,
                 'CUSTOMER_INITIATED_MANUAL' => SdkRefundType::CUSTOMER_INITIATED_MANUAL,
-                default => SdkRefundType::MERCHANT_INITIATED_ONLINE,
             });
 
             if (!$reductions->isEmpty()) {

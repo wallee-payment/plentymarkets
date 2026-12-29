@@ -206,7 +206,7 @@ final class ShippingCallbackHandler
             throw $e;
         } catch (\Throwable $e) {
             // The session UUID is deliberately absent from this context. It identifies an
-            // unauthenticated route, and a log line is the wrong place for it (§6.4).
+            // unauthenticated route, and a log line is the wrong place for it.
             $this->logger->error("Express Checkout shipping callback failed.", [
                 'sessionId' => $sessionId,
                 'requestId' => $requestId,
