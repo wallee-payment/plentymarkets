@@ -722,10 +722,12 @@ class ExpressCheckoutService
             if (! isset($profile['shippingAmount']) || in_array($mopId, $profile['excludedPaymentMethodIds'] ?? [])) {
                 continue;
             }
+            // Some options carry the name of their service, e.g. customer pickup.
+            $names = array_unique(array_filter([trim($profile['parcelServiceName'] ?? ''), trim($profile['parcelServicePresetName'] ?? '')]));
             $amount = $basket->shippingDeleteByCoupon ? 0.0 : (float) $profile['shippingAmount'];
             $options[] = [
                 'id' => (string) $profile['parcelServicePresetId'],
-                'label' => trim(($profile['parcelServiceName'] ?? '') . ' ' . ($profile['parcelServicePresetName'] ?? '')) ?: 'Shipping',
+                'label' => implode(' ', $names) ?: 'Shipping',
                 'amount' => round($convert ? $this->currencyExchangeRepository->convertFromDefaultCurrency($basket->currency, $amount) : $amount, 2)
             ];
         }
