@@ -47,7 +47,7 @@ Express Checkout shows wallet buttons, such as Apple Pay and Google Pay, on the 
 Things to know:
 
 *   Delivery options are calculated per country. If the postcode changes the shipping costs, the customer returns to the cart and nothing is charged.
-*   Export countries, seen from the country of the shop's default location, are only offered if **Amounts in orders for export deliveries** is set to **Gross** in the accounting settings of the location. With **Net**, visitors whose own country is an export country see no wallet buttons.
+*   Export countries, seen from the country of the shop's default location, are only offered if **Amounts in orders for export deliveries** is set to **Gross** in the accounting settings of the location, or if the location has its own entry for the country under **Country-specific VAT rates**. Visitors whose own country is an export country that is not offered see no wallet buttons.
 *   Customers who see net prices see no wallet buttons.
 *   If the cart page shows no wallet buttons, the browser console says why. The customer sees no message.
 *   The customer does not see the terms and conditions checkbox of the checkout.

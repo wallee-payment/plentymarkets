@@ -9,6 +9,7 @@ use IO\Services\CustomerService;
 use IO\Services\OrderService;
 use Plenty\Modules\Accounting\Contracts\AccountingLocationRepositoryContract;
 use Plenty\Modules\Accounting\Contracts\DetermineShopCountryContract;
+use Plenty\Modules\Accounting\Vat\Contracts\VatRepositoryContract;
 use Plenty\Modules\Authorization\Services\AuthHelper;
 use Plenty\Modules\Basket\Models\Basket;
 use Plenty\Modules\Frontend\Contracts\CurrencyExchangeRepositoryContract;
@@ -109,6 +110,8 @@ class ExpressCheckoutService
 
     private $accountingLocationRepository;
 
+    private $vatRepository;
+
     private $shippingPresetRepository;
 
     private $currencyExchangeRepository;
@@ -138,6 +141,7 @@ class ExpressCheckoutService
         DetermineShopCountryContract $shopCountry,
         VatService $vatService,
         AccountingLocationRepositoryContract $accountingLocationRepository,
+        VatRepositoryContract $vatRepository,
         ParcelServicePresetRepositoryContract $shippingPresetRepository,
         CurrencyExchangeRepositoryContract $currencyExchangeRepository,
         Translator $translator
@@ -164,6 +168,7 @@ class ExpressCheckoutService
         $this->shopCountry = $shopCountry;
         $this->vatService = $vatService;
         $this->accountingLocationRepository = $accountingLocationRepository;
+        $this->vatRepository = $vatRepository;
         $this->shippingPresetRepository = $shippingPresetRepository;
         $this->currencyExchangeRepository = $currencyExchangeRepository;
         $this->translator = $translator;
@@ -276,7 +281,7 @@ class ExpressCheckoutService
             return null;
         }
 
-        return 'orders to the delivery country of this cart are created without VAT, because "Amounts in orders for export deliveries" is set to Net';
+        return 'orders to the delivery country of this cart are created without VAT, because "Amounts in orders for export deliveries" is set to Net and the location has no VAT rates for that country';
     }
 
     /**
@@ -719,7 +724,8 @@ class ExpressCheckoutService
 
     /**
      * Returns whether plentymarkets takes the VAT off orders delivered to the country. It does so
-     * for exports, seen from the shop's own country, unless the merchant has set them to gross.
+     * for exports, seen from the shop's own country, unless the merchant has set them to gross or
+     * has entered VAT rates for the country.
      *
      * @param int $countryId
      * @return bool
@@ -731,7 +737,34 @@ class ExpressCheckoutService
             return false;
         }
 
-        return (bool) $this->accountingLocationRepository->getSettings($this->vatService->getLocationId($countryId))->isInvoiceExportNet;
+        $locationId = $this->vatService->getLocationId($countryId);
+
+        return $this->accountingLocationRepository->getSettings($locationId)->isInvoiceExportNet && ! $this->hasVatRates($locationId, $countryId);
+    }
+
+    /**
+     * Returns whether the location has VAT rates of its own for the country.
+     *
+     * @param int $locationId
+     * @param int $countryId
+     * @return bool
+     */
+    private function hasVatRates(int $locationId, int $countryId): bool
+    {
+        try {
+            $vat = $this->vatRepository->getVat($locationId, $countryId);
+        } catch (\Throwable $e) {
+            // Without an answer, the country is not offered.
+            $this->getLogger(__METHOD__)->debug('Wallee::ExpressVatRatesNotFound', [
+                'locationId' => $locationId,
+                'countryId' => $countryId,
+                'message' => $e->getMessage()
+            ]);
+            return false;
+        }
+
+        // The location's rates for another country, or only for digital items, do not count.
+        return (int) $vat->countryId === $countryId && ! $vat->isRestrictedToDigitalItems;
     }
 
     /**
